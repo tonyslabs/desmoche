@@ -1,28 +1,38 @@
 {
   "expo": {
-    "name": "app",
-    "slug": "app",
+    "name": "Desmoche",
+    "slug": "desmoche",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0F3D2E",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "io.drskxll.desmoche",
+      "versionCode": 1
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "name": "Desmoche",
+      "shortName": "Desmoche",
+      "backgroundColor": "#0F3D2E",
+      "themeColor": "#0F3D2E",
+      "bundler": "metro",
+      "output": "single"
     },
     "plugins": [
       "expo-font"
-    ]
+    ],
+    "scheme": "desmoche",
+    "backgroundColor": "#0F3D2E"
   }
 }

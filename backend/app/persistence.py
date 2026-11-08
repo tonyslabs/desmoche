@@ -49,7 +49,9 @@ def on_finish(room: Room) -> None:
     try:
         with SessionLocal() as db:
             g = db.get(Game, room.db_id)
-            g.status, g.finished_at = "finished", utcnow()
+            # sin ganador (todos pasaron) = "no_winner": no cuenta en el ranking ni para nadie
+            g.status = "finished" if room.game.winner else "no_winner"
+            g.finished_at = utcnow()
             g.winner_id = int(room.game.winner) if room.game.winner else None
             for p in room.game.players:
                 gp = db.get(GamePlayer, (room.db_id, int(p.id)))

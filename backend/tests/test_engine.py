@@ -135,3 +135,74 @@ def test_full_random_games_stay_consistent():
             g.discard_card(pid, rng.choice(g.current.hand))
         total = sum(len(p.hand) + p.table_count() for p in g.players) + len(g.stock) + len(g.discard)
         assert total == 52
+
+
+# ---------- Pasar ----------
+def mk3(top="2S"):
+    g = Game.new(["a", "b", "c"], seed=1)
+    for p in g.players:
+        p.hand = cards("KS", "QD", "2H")
+    g.stock = cards("3C", "4C", "5C", "6C", "7C")
+    g.discard = cards(top)
+    return g
+
+
+def test_pass_skips_player_and_freezes_hand():
+    g = mk3()
+    g.pass_turn("a")  # a pasa al inicio de su turno
+    assert g.players[0].passed and g.current.id == "b" and g.phase == "draw"
+    g.draw_stock("b"); g.discard_card("b", Card.parse("KS"))
+    g.draw_stock("c"); g.discard_card("c", Card.parse("KS"))
+    assert g.current.id == "b"  # a se salta
+    with pytest.raises(RuleError, match="ya pasaste"):
+        g.draw_stock("a")
+    with pytest.raises(RuleError, match="ya pasaste"):
+        g.draw_discard("a")
+    with pytest.raises(RuleError, match="ya pasaste"):
+        g.pass_turn("a")
+    assert len(g.players[0].hand) == 3  # mano congelada
+
+
+def test_cannot_pass_after_drawing_or_out_of_turn():
+    g = mk3()
+    with pytest.raises(RuleError):
+        g.pass_turn("b")  # no es su turno
+    g.draw_stock("a")
+    with pytest.raises(RuleError):
+        g.pass_turn("a")  # ya robó: debe descartar
+
+
+def test_everyone_passes_ends_without_winner():
+    g = mk3()
+    g.pass_turn("a"); g.pass_turn("b")
+    assert g.phase == "draw" and g.current.id == "c"  # c sigue solo
+    g.pass_turn("c")
+    assert g.phase == "over" and g.winner is None
+    with pytest.raises(RuleError):
+        g.draw_stock("c")
+
+
+def test_last_active_player_can_still_win_after_others_pass():
+    g = mk3()
+    g.players[2].hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
+    g.stock = cards("JH")
+    g.pass_turn("a"); g.pass_turn("b")
+    g.draw_stock("c")
+    g.arrange("c", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    assert g.phase == "over" and g.winner == "c"
+    assert g.players[0].passed and g.players[1].passed  # quienes pasaron simplemente no ganaron
+
+
+def test_passed_players_melds_can_still_be_extended_by_others():
+    g = mk3()
+    g.players[0].melds = cards("7S", "7H", "7D")[:3] and [cards("7S", "7H", "7D")]
+    g.pass_turn("a")
+    g.players[1].hand = cards("7C", "2D", "AC")
+    g.draw_stock("b")
+    g.extend_other("b", "a", 0, cards("7C"))
+    assert len(g.players[0].melds[0]) == 4
+
+
+def test_view_exposes_passed():
+    g = mk3(); g.pass_turn("a")
+    assert [p["passed"] for p in g.view_for("b")["players"]] == [True, False, False]

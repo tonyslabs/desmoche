@@ -193,6 +193,9 @@ class Hub:
                 extra = _cards(msg.get("cards"))
                 g.extend_other(uid, msg["owner"], idx, extra)
                 payload = {"owner": msg["owner"], "index": idx, "cards": [c.id for c in extra]}
+            elif t == "pass":
+                g.pass_turn(uid)
+                payload = {}
             elif t == "discard":
                 (card,) = _cards([msg.get("card")])
                 g.discard_card(uid, card)

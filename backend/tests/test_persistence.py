@@ -43,3 +43,30 @@ def test_win_is_persisted(monkeypatch):
         assert game.status == "finished" and game.winner_id == int(winner) and game.finished_at
         assert [m.action for m in s.scalars(select(Move).order_by(Move.seq))] == ["draw", "arrange"]
         assert max(p.score for p in s.scalars(select(GamePlayer))) == 10
+
+
+def test_nobody_wins_is_not_counted(monkeypatch):
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    dbmod.Base.metadata.create_all(eng)
+    Session = sessionmaker(bind=eng, expire_on_commit=False)
+    monkeypatch.setattr(persistence, "SessionLocal", Session)
+    with Session() as s:
+        s.add_all([User(id=1, username="a", display_name="Ana", password_hash="x"),
+                   User(id=2, username="b", display_name="Beto", password_hash="x")]); s.commit()
+
+    async def go():
+        hub = Hub(persistence.on_move, persistence.on_finish, persistence.on_start)
+        out = {}
+        async def mk(uid):
+            async def send(m): out.setdefault(uid, []).append(m)
+            c = Conn(uid, uid, send); await hub.connect(c); return c
+        a, b = await mk("1"), await mk("2")
+        await hub.handle(a, {"t": "create"})
+        await hub.handle(b, {"t": "join", "code": out["1"][-1]["room"]["code"]}); await hub.handle(a, {"t": "start"})
+        g = next(iter(hub.rooms.values())).game
+        for _ in range(2):
+            await hub.handle({"1": a, "2": b}[g.current.id], {"t": "pass"})
+    asyncio.run(go())
+    with Session() as s:
+        game = s.scalars(select(Game)).one()
+        assert game.status == "no_winner" and game.winner_id is None

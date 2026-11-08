@@ -41,6 +41,7 @@ class Player:
     id: str
     hand: list[Card] = field(default_factory=list)
     melds: list[list[Card]] = field(default_factory=list)
+    passed: bool = False  # se retiró de la mano: no roba ni juega, no gana ni pierde por pasar
 
     def table_count(self) -> int:
         return sum(len(m) for m in self.melds)
@@ -85,6 +86,8 @@ class Game:
     def _check_turn(self, pid: str, phase: str) -> Player:
         if self.phase == "over":
             raise RuleError("la mano terminó")
+        if self._player(pid).passed:
+            raise RuleError("ya pasaste: esperas a ver cómo termina la mano")
         if self.current.id != pid:
             raise RuleError("no es tu turno")
         if self.phase != phase:
@@ -173,8 +176,24 @@ class Game:
             raise RuleError("esa carta no está en tu mano")
         p.hand.remove(card)
         self.discard.append(card)
-        self.turn = (self.turn + 1) % len(self.players)
-        self.phase = "draw"
+        self._advance()
+
+    def pass_turn(self, pid: str) -> None:
+        """Pasar: solo al inicio de tu turno (antes de robar). Tu mano queda congelada.
+        Si todos pasan la mano termina sin ganador y sin consecuencias para nadie."""
+        p = self._check_turn(pid, "draw")
+        p.passed = True
+        self._advance()
+
+    def _advance(self) -> None:
+        """Pasa el turno al siguiente jugador que no haya pasado; si no queda ninguno, fin sin ganador."""
+        n = len(self.players)
+        for step in range(1, n + 1):
+            idx = (self.turn + step) % n
+            if not self.players[idx].passed:
+                self.turn, self.phase = idx, "draw"
+                return
+        self.phase, self.winner = "over", None
 
     def _check_win(self, p: Player) -> None:
         if p.table_count() >= self.rules.win_cards:
@@ -196,6 +215,7 @@ class Game:
                     "id": p.id,
                     "hand": [c.id for c in p.hand] if p.id == pid else None,
                     "hand_count": len(p.hand),
+                    "passed": p.passed,
                     "melds": [[c.id for c in m] for m in p.melds],
                 }
                 for p in self.players

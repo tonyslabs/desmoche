@@ -96,3 +96,23 @@ def test_reconnect_resends_state_and_rate_limit():
             await hub.handle(a2.conn, {"t": "boom"})
         assert any(m["msg"] == "demasiados mensajes" for m in a2.msgs if m["t"] == "error")
     run(go())
+
+
+def test_pass_over_ws_and_nobody_wins():
+    async def go():
+        moves.clear(); finished.clear()
+        hub, a, b = await setup_game()
+        g = next(iter(hub.rooms.values())).game
+        first, second = (a, b) if g.current.id == "a" else (b, a)
+        await hub.handle(second.conn, {"t": "pass"})
+        assert second.last("error")["msg"] == "no es tu turno"
+        await hub.handle(first.conn, {"t": "pass"})
+        st = second.last()["game"]
+        assert st["players"][0 if first is a else 1]["passed"] is True and st["turn"] == second.conn.user_id
+        await hub.handle(first.conn, {"t": "draw", "source": "stock"})
+        assert "ya pasaste" in first.last("error")["msg"]
+        await hub.handle(second.conn, {"t": "pass"})
+        st = first.last()["game"]
+        assert st["phase"] == "over" and st["winner"] is None
+        assert moves == ["pass", "pass"] and len(finished) == 1
+    run(go())

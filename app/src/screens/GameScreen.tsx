@@ -10,6 +10,7 @@ export function GameScreen() {
   const { me, room, game, error, send, go } = useStore();
   const { width } = useWindowDimensions();
   const [sel, setSel] = useState<string[]>([]);
+  const [confirmPass, setConfirmPass] = useState(false);
   const mine = game?.players.find(p => p.id === String(me?.id));
   const handIds = mine?.hand ?? [];
   const isMyTurn = game?.turn === String(me?.id);
@@ -44,17 +45,19 @@ export function GameScreen() {
   };
 
   const over = game.phase === 'over';
-  const hint = over ? '' : !isMyTurn ? `Turno de ${name(game.turn)}…` : game.phase === 'draw' ? 'Roba del mazo o del descarte' : 'Baja juegos, desmocha o descarta para terminar';
+  const iPassed = mine.passed;
+  const hint = over ? '' : iPassed ? 'Pasaste: esperas a ver cómo termina la mano' : !isMyTurn ? `Turno de ${name(game.turn)}…` : game.phase === 'draw' ? 'Roba del mazo o del descarte' : 'Baja juegos, desmocha o descarta para terminar';
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.felt }}>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.m, paddingBottom: 8 }}>
         {/* rivales */}
         {game.players.filter(p => p.id !== mine.id).map(p => (
-          <View key={p.id} style={{ marginBottom: space.m, opacity: game.turn === p.id ? 1 : 0.75 }}>
+          <View key={p.id} style={{ marginBottom: space.m, opacity: p.passed ? 0.45 : game.turn === p.id ? 1 : 0.75 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6 }}>
               <Text style={{ fontFamily: fonts.displayMid, fontSize: 20, color: game.turn === p.id ? colors.mustard : colors.paper }}>{name(p.id)}</Text>
               <Mono color={colors.chalk}>{p.hand_count} en mano · {p.melds.reduce((a, m) => a + m.length, 0)} abajo</Mono>
+              {p.passed && <Mono color={colors.cherry}>PASÓ</Mono>}
             </View>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {p.melds.map((m, i) => (
@@ -100,23 +103,42 @@ export function GameScreen() {
 
       {/* mano y acciones */}
       <View style={{ backgroundColor: colors.ink, padding: space.s, borderTopWidth: 2, borderColor: colors.mustard }}>
+        {isMyTurn && game.phase === 'draw' && !over && !iPassed && (
+          confirmPass ? (
+            <View style={{ marginBottom: 8 }}>
+              <Mono color={colors.mustard}>¿Pasar? Tu mano queda congelada: no robas ni juegas más. No ganas ni pierdes por pasar; si otro gana, cuentas como derrota.</Mono>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <Btn label="Sí, paso" tone="cherry" onPress={() => { setConfirmPass(false); setSel([]); send({ t: 'pass' }); }} style={{ flex: 1, paddingVertical: 8 }} />
+                <Btn label="Cancelar" tone="ghost" onPress={() => setConfirmPass(false)} style={{ flex: 1, paddingVertical: 8 }} />
+              </View>
+            </View>
+          ) : (
+            <View style={{ marginBottom: 8 }}>
+              <Btn label="Pasar" tone="ghost" onPress={() => setConfirmPass(true)} style={{ paddingVertical: 8 }} />
+            </View>
+          )
+        )}
+        {iPassed && !over && (
+          <View style={{ marginBottom: 8 }}><Mono color={colors.mustard}>PASASTE · tu mano está congelada, esperas a ver cómo termina</Mono></View>
+        )}
         {isMyTurn && game.phase === 'play' && !over && (
           <View style={{ flexDirection: 'row', gap: 8, marginBottom: 8 }}>
             <Btn label={selTable.length ? 'Desmochar / armar' : 'Bajar juego'} tone="cherry" disabled={!plan.okNew} onPress={() => { send({ t: 'arrange', melds: plan.arrangeNew }); setSel([]); }} style={{ flex: 1, paddingVertical: 8 }} />
             <Btn label="Descartar" tone="mustard" disabled={!(selHand.length === 1 && selTable.length === 0)} onPress={() => { send({ t: 'discard', card: selHand[0] }); setSel([]); }} style={{ flex: 1, paddingVertical: 8 }} />
           </View>
         )}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingTop: 12, paddingHorizontal: 6 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ opacity: iPassed ? 0.4 : 1 }} contentContainerStyle={{ paddingTop: 12, paddingHorizontal: 6 }}>
           {sortHand(handIds.map(parseCard)).map((c, k) => (
-            <View key={c.id} style={{ marginLeft: k ? -10 : 0 }}><PlayingCard id={c.id} scale={small ? 0.85 : 1} selected={sel.includes(c.id)} onPress={() => toggle(c.id)} /></View>
+            <View key={c.id} style={{ marginLeft: k ? -10 : 0 }}><PlayingCard id={c.id} scale={small ? 0.85 : 1} selected={sel.includes(c.id)} onPress={iPassed ? undefined : () => toggle(c.id)} /></View>
           ))}
         </ScrollView>
       </View>
 
       {over && (
         <View style={{ position: 'absolute', inset: 0 as any, top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,17,15,0.92)', alignItems: 'center', justifyContent: 'center', padding: space.l }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 48, color: colors.mustard, textAlign: 'center' }}>{game.winner === mine.id ? '¡Desmochaste!' : `Ganó ${name(game.winner ?? '')}`}</Text>
-          <Mono>{rules.win_cards} cartas abajo</Mono>
+          <Text style={{ fontFamily: fonts.display, fontSize: 48, color: colors.mustard, textAlign: 'center' }}>{game.winner === mine.id ? '¡Desmochaste!' : game.winner ? `Ganó ${name(game.winner)}` : 'Nadie ganó'}</Text>
+          <Mono>{game.winner ? `${rules.win_cards} cartas abajo` : 'Todos pasaron · no cuenta para nadie'}</Mono>
+          {game.winner && iPassed && <Mono color={colors.mute}>Pasaste en esta mano</Mono>}
           <View style={{ height: space.l }} />
           {room?.host === mine.id && <Btn label="Otra mano" tone="cherry" onPress={() => { setSel([]); send({ t: 'start' }); }} />}
           <View style={{ height: space.m }} />
