@@ -1,0 +1,98 @@
+import asyncio
+
+from app.engine.cards import cards
+from app.hub import Conn, Hub
+
+
+class Fake:
+    def __init__(self, uid):
+        self.msgs = []
+        self.conn = Conn(uid, uid.upper(), self.send)
+
+    async def send(self, m):
+        self.msgs.append(m)
+
+    def last(self, t="state"):
+        return [m for m in self.msgs if m["t"] == t][-1]
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+async def setup_game(rules=None):
+    hub = Hub(on_move=lambda *a: moves.append(a[2]), on_finish=lambda r: finished.append(r.code))
+    a, b = Fake("a"), Fake("b")
+    for f in (a, b):
+        await hub.connect(f.conn)
+    await hub.handle(a.conn, {"t": "create", "rules": rules})
+    code = a.last()["room"]["code"]
+    await hub.handle(b.conn, {"t": "join", "code": code.lower()})
+    await hub.handle(a.conn, {"t": "start"})
+    return hub, a, b
+
+
+moves: list = []
+finished: list = []
+
+
+def test_full_game_to_win():
+    async def go():
+        moves.clear(); finished.clear()
+        hub, a, b = await setup_game()
+        room = next(iter(hub.rooms.values()))
+        g = room.game
+        assert a.last()["game"]["players"][1]["hand"] is None  # no ve la mano ajena
+        first = g.current.id
+        p = g.current
+        p.hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
+        g.stock = cards("JH")
+        who = a if first == "a" else b
+        other = b if who is a else a
+        await hub.handle(other.conn, {"t": "draw", "source": "stock"})
+        assert other.last("error")["msg"] == "no es tu turno"
+        await hub.handle(who.conn, {"t": "draw", "source": "stock"})
+        await hub.handle(who.conn, {"t": "arrange", "melds": [["7S", "7H", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
+        st = other.last()["game"]
+        assert st["phase"] == "over" and st["winner"] == first
+        assert moves == ["draw", "arrange"] and len(finished) == 1
+    run(go())
+
+
+def test_protocol_validation():
+    async def go():
+        hub, a, b = await setup_game()
+        for bad in [None, [], {"x": 1}, {"t": "arrange", "melds": "no"}, {"t": "discard", "card": "ZZ"},
+                    {"t": "draw", "source": "x"}, {"t": "boom"}, {"t": "arrange", "melds": [["1"]]}]:
+            n = len([m for m in a.msgs if m["t"] == "error"])
+            await hub.handle(a.conn, bad)
+            assert len([m for m in a.msgs if m["t"] == "error"]) == n + 1, bad
+    run(go())
+
+
+def test_non_host_cannot_start_and_bad_rules():
+    async def go():
+        hub = Hub()
+        a, b = Fake("a"), Fake("b")
+        await hub.connect(a.conn); await hub.connect(b.conn)
+        await hub.handle(a.conn, {"t": "create", "rules": {"hand_size": 99}})
+        assert a.last("error")
+        await hub.handle(a.conn, {"t": "create", "rules": {"ace": "low", "extend_others": False}})
+        code = a.last()["room"]["code"]
+        await hub.handle(b.conn, {"t": "join", "code": code})
+        await hub.handle(b.conn, {"t": "start"})
+        assert b.last("error")["msg"] == "solo el anfitrión inicia"
+    run(go())
+
+
+def test_reconnect_resends_state_and_rate_limit():
+    async def go():
+        hub, a, b = await setup_game()
+        await hub.disconnect(a.conn)
+        a2 = Fake("a")
+        await hub.connect(a2.conn)
+        assert a2.last()["game"] is not None
+        for _ in range(40):
+            await hub.handle(a2.conn, {"t": "boom"})
+        assert any(m["msg"] == "demasiados mensajes" for m in a2.msgs if m["t"] == "error")
+    run(go())
