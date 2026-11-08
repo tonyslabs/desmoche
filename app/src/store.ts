@@ -1,10 +1,10 @@
 import { create } from 'zustand';
 import { api, GameSocket, getTokens, loadTokens, ServerMsg, setTokens } from './net';
 
-export interface Rules { hand_size: number; win_cards: number; min_meld: number; max_run: number; ace: string; extend_others: boolean; allow_take_back: boolean; reshuffle_discard: boolean }
-export interface PlayerView { id: string; hand: string[] | null; hand_count: number; passed: boolean; melds: string[][] }
-export interface GameView { rules: Rules; turn: string; phase: 'draw' | 'play' | 'over'; winner: string | null; stock: number; discard_top: string | null; players: PlayerView[] }
-export interface RoomInfo { code: string; host: string; rules: Rules; started: boolean; members: { id: string; name: string; connected: boolean }[] }
+export interface Rules { hand_size: number; win_cards: number; min_meld: number; max_run: number; ace: string; extend_others: boolean; allow_take_back: boolean; reshuffle_discard: boolean; dar_cambio: boolean }
+export interface PlayerView { id: string; hand: string[] | null; hand_count: number; passed: boolean; gave: boolean; incoming: boolean; melds: string[][] }
+export interface GameView { rules: Rules; received: string | null; swap_to: string; turn: string; phase: 'swap' | 'draw' | 'play' | 'over'; winner: string | null; stock: number; discard_top: string | null; players: PlayerView[] }
+export interface RoomInfo { code: string; host: string; rules: Rules; started: boolean; round: number; fresh: boolean; members: { id: string; name: string; connected: boolean; bot: boolean }[] }
 export interface Me { id: number; username: string; display_name: string }
 export type Screen = 'boot' | 'auth' | 'lobby' | 'game' | 'ranking';
 

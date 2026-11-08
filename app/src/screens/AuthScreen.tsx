@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { Btn, ErrorBar, Field, Mono, Title } from '../components/ui';
-import { PlayingCard } from '../components/PlayingCard';
+import { CardFan } from '../components/CardFan';
+import { Halftone } from '../components/Halftone';
 import { useStore } from '../store';
 import { colors, space } from '../theme';
 
@@ -19,10 +20,9 @@ export function AuthScreen() {
   };
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.felt }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Halftone />
       <ScrollView contentContainerStyle={{ padding: space.l, maxWidth: 460, width: '100%', alignSelf: 'center', flexGrow: 1, justifyContent: 'center' }}>
-        <View style={{ flexDirection: 'row', marginBottom: space.l, gap: 6 }}>
-          <PlayingCard id="7S" scale={0.9} /><PlayingCard id="7H" scale={0.9} /><PlayingCard id="7D" scale={0.9} />
-        </View>
+        <CardFan ids={['7S', '7H', '7D', 'KC']} scale={1} />
         <Title size={54}>Desmoche</Title>
         <View style={{ marginBottom: space.l }}><Mono color={colors.mustard}>solo para la mesa de amigos</Mono></View>
         <ErrorBar msg={err} />

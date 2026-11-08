@@ -34,7 +34,31 @@ export function ErrorBar({ msg }: { msg: string | null }) {
   return <View style={s.err}><Text style={{ fontFamily: fonts.monoBold, color: colors.paper, fontSize: 13 }}>✕ {msg}</Text></View>;
 }
 
+export function Chip({ label, on, onPress, small }: { label: string; on: boolean; onPress: () => void; small?: boolean }) {
+  return (
+    <Pressable onPress={onPress} style={[s.chip, on ? { backgroundColor: colors.ink, borderColor: colors.ink } : { backgroundColor: 'transparent', borderColor: colors.ink }, small && { paddingVertical: 5, paddingHorizontal: 9 }]}>
+      <Text style={[s.chipText, { color: on ? colors.mustard : colors.ink }, small && { fontSize: 11 }]}>{on ? '✓ ' : ''}{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Panel de papel con sombra dura, sobre el fieltro. */
+export function Panel({ title, tag, children }: { title: string; tag?: string; children: React.ReactNode }) {
+  return (
+    <View style={[s.panel, hardShadow as object]}>
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', marginBottom: space.s }}>
+        <Text style={{ fontFamily: fonts.display, fontSize: 24, color: colors.ink, flex: 1, letterSpacing: -0.5 }}>{title}</Text>
+        {tag ? <Text style={{ fontFamily: fonts.monoBold, fontSize: 11, color: colors.cherry, letterSpacing: 1 }}>{tag}</Text> : null}
+      </View>
+      {children}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  chip: { paddingVertical: 8, paddingHorizontal: 12, borderWidth: 2, borderRadius: radius.s },
+  chipText: { fontFamily: fonts.monoBold, fontSize: 12, letterSpacing: 0.5 },
+  panel: { backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.ink, padding: space.m, borderRadius: radius.s },
   btn: { paddingVertical: 12, paddingHorizontal: 18, borderWidth: 2, borderRadius: radius.s, alignItems: 'center' },
   btnText: { fontFamily: fonts.monoBold, fontSize: 14, letterSpacing: 1 },
   label: { fontFamily: fonts.mono, fontSize: 11, color: colors.mustard, marginBottom: 4, letterSpacing: 1 },

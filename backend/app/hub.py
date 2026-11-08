@@ -316,6 +316,7 @@ class Hub:
             "rules": room.rules.to_dict(),
             "started": room.game is not None,
             "round": room.round,
+            "fresh": room.game is not None and room.seq == 0,  # recién repartida, sin jugadas
             "members": [
                 {"id": u, "name": n, "connected": u in room.bots or u in self.conns, "bot": u in room.bots}
                 for u, n in room.members.items()
