@@ -1,0 +1,203 @@
+"""Estado y reglas de una mano de Desmoche (servidor autoritativo).
+
+Turno: robar (mazo o descarte) -> jugar (bajar / extender / desmochar) -> descartar.
+Se gana al tener `win_cards` cartas (por defecto 10) bajadas en tus propios juegos.
+Con 9 cartas iniciales + 1 robada hay 10 en juego, así que se gana bajando todo.
+
+Desmoche: reacomodar tus juegos ya bajados (más cartas de tu mano) en un nuevo
+arreglo; es legal solo si TODOS los juegos resultantes son válidos y ninguna
+carta bajada vuelve a la mano (salvo `allow_take_back`).
+"""
+from __future__ import annotations
+
+import random
+from collections import Counter
+from dataclasses import dataclass, field
+
+from .cards import Card, is_valid_meld, new_deck
+
+
+class RuleError(Exception):
+    """Jugada ilegal; el mensaje se muestra al jugador."""
+
+
+@dataclass
+class Rules:
+    hand_size: int = 9
+    win_cards: int = 10
+    min_meld: int = 3
+    max_run: int = 10
+    ace: str = "both"  # low | high | both
+    extend_others: bool = True  # pegar cartas a juegos ajenos
+    allow_take_back: bool = False  # devolver cartas bajadas a la mano
+    reshuffle_discard: bool = True
+
+    def to_dict(self) -> dict:
+        return self.__dict__.copy()
+
+
+@dataclass
+class Player:
+    id: str
+    hand: list[Card] = field(default_factory=list)
+    melds: list[list[Card]] = field(default_factory=list)
+
+    def table_count(self) -> int:
+        return sum(len(m) for m in self.melds)
+
+
+@dataclass
+class Game:
+    players: list[Player]
+    rules: Rules = field(default_factory=Rules)
+    stock: list[Card] = field(default_factory=list)
+    discard: list[Card] = field(default_factory=list)
+    turn: int = 0
+    phase: str = "draw"  # draw | play | over
+    winner: str | None = None
+    rng: random.Random = field(default_factory=random.Random)
+
+    # ---------- creación ----------
+    @staticmethod
+    def new(player_ids: list[str], rules: Rules | None = None, seed: int | None = None) -> "Game":
+        if not 2 <= len(player_ids) <= 4:
+            raise RuleError("Desmoche se juega de 2 a 4 jugadores")
+        rules = rules or Rules()
+        rng = random.Random(seed)
+        deck = new_deck(rng)
+        players = [Player(pid) for pid in player_ids]
+        for p in players:
+            p.hand = [deck.pop() for _ in range(rules.hand_size)]
+        discard = [deck.pop()]
+        return Game(players=players, rules=rules, stock=deck, discard=discard, rng=rng)
+
+    # ---------- helpers ----------
+    @property
+    def current(self) -> Player:
+        return self.players[self.turn]
+
+    def _player(self, pid: str) -> Player:
+        for p in self.players:
+            if p.id == pid:
+                return p
+        raise RuleError("jugador desconocido")
+
+    def _check_turn(self, pid: str, phase: str) -> Player:
+        if self.phase == "over":
+            raise RuleError("la mano terminó")
+        if self.current.id != pid:
+            raise RuleError("no es tu turno")
+        if self.phase != phase:
+            raise RuleError("primero roba" if phase == "play" else "ya robaste")
+        return self.current
+
+    def _valid(self, group: list[Card]) -> bool:
+        r = self.rules
+        return is_valid_meld(group, r.min_meld, r.max_run, r.ace)
+
+    def _refill_stock(self) -> None:
+        if self.stock or not self.rules.reshuffle_discard or len(self.discard) <= 1:
+            return
+        top = self.discard.pop()
+        self.stock = self.discard
+        self.rng.shuffle(self.stock)
+        self.discard = [top]
+
+    # ---------- acciones ----------
+    def draw_stock(self, pid: str) -> Card:
+        p = self._check_turn(pid, "draw")
+        self._refill_stock()
+        if not self.stock:
+            raise RuleError("el mazo está vacío")
+        card = self.stock.pop()
+        p.hand.append(card)
+        self.phase = "play"
+        return card
+
+    def draw_discard(self, pid: str) -> Card:
+        p = self._check_turn(pid, "draw")
+        if not self.discard:
+            raise RuleError("no hay descarte")
+        card = self.discard.pop()
+        p.hand.append(card)
+        self.phase = "play"
+        return card
+
+    def arrange(self, pid: str, melds: list[list[Card]]) -> None:
+        """Nuevo arreglo completo de tus juegos en mesa (cubre bajar, extender y desmochar)."""
+        p = self._check_turn(pid, "play")
+        for m in melds:
+            if not self._valid(m):
+                raise RuleError(f"juego inválido: {' '.join(c.id for c in m)}")
+        new_cards = Counter(c for m in melds for c in m)
+        old_cards = Counter(c for m in p.melds for c in m)
+        hand = Counter(p.hand)
+        if any(new_cards[c] > 1 for c in new_cards):
+            raise RuleError("carta repetida")
+        removed = old_cards - new_cards
+        if removed and not self.rules.allow_take_back:
+            raise RuleError("no puedes quitar cartas de la mesa; solo reacomodarlas")
+        added = new_cards - old_cards
+        if any(added[c] > hand[c] for c in added):
+            raise RuleError("usas cartas que no tienes en la mano")
+        for c in added:
+            p.hand.remove(c)
+        for c in removed:
+            p.hand.append(c)
+        p.melds = [list(m) for m in melds]
+        self._check_win(p)
+
+    def extend_other(self, pid: str, owner_id: str, meld_index: int, extra: list[Card]) -> None:
+        """Pega cartas de tu mano a un juego ajeno ya bajado."""
+        p = self._check_turn(pid, "play")
+        if not self.rules.extend_others:
+            raise RuleError("en esta sala no se pega a juegos ajenos")
+        owner = self._player(owner_id)
+        if owner is p:
+            raise RuleError("usa arrange para tus propios juegos")
+        if not 0 <= meld_index < len(owner.melds):
+            raise RuleError("juego inexistente")
+        hand = Counter(p.hand)
+        if any(Counter(extra)[c] > hand[c] for c in extra):
+            raise RuleError("usas cartas que no tienes en la mano")
+        new = owner.melds[meld_index] + extra
+        if not self._valid(new):
+            raise RuleError("con esas cartas el juego deja de ser válido")
+        for c in extra:
+            p.hand.remove(c)
+        owner.melds[meld_index] = new
+
+    def discard_card(self, pid: str, card: Card) -> None:
+        p = self._check_turn(pid, "play")
+        if card not in p.hand:
+            raise RuleError("esa carta no está en tu mano")
+        p.hand.remove(card)
+        self.discard.append(card)
+        self.turn = (self.turn + 1) % len(self.players)
+        self.phase = "draw"
+
+    def _check_win(self, p: Player) -> None:
+        if p.table_count() >= self.rules.win_cards:
+            self.phase = "over"
+            self.winner = p.id
+
+    # ---------- vista ----------
+    def view_for(self, pid: str) -> dict:
+        """Estado filtrado: tu mano completa, de los demás solo cuántas cartas."""
+        return {
+            "rules": self.rules.to_dict(),
+            "turn": self.current.id,
+            "phase": self.phase,
+            "winner": self.winner,
+            "stock": len(self.stock),
+            "discard_top": self.discard[-1].id if self.discard else None,
+            "players": [
+                {
+                    "id": p.id,
+                    "hand": [c.id for c in p.hand] if p.id == pid else None,
+                    "hand_count": len(p.hand),
+                    "melds": [[c.id for c in m] for m in p.melds],
+                }
+                for p in self.players
+            ],
+        }

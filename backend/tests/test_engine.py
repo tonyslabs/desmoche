@@ -1,0 +1,137 @@
+import pytest
+
+from app.engine.cards import Card, cards, is_run, is_set, is_valid_meld, new_deck
+from app.engine.game import Game, Rules, RuleError
+
+
+def test_deck_52_unique():
+    d = new_deck()
+    assert len(d) == 52 and len(set(d)) == 52
+
+
+def test_sets():
+    assert is_set(cards("7S", "7H", "7D"))
+    assert is_set(cards("7S", "7H", "7D", "7C"))
+    assert not is_set(cards("7S", "7H"))
+    assert not is_set(cards("7S", "7S", "7D"))  # palo repetido
+    assert not is_set(cards("7S", "7H", "8D"))
+
+
+def test_runs():
+    assert is_run(cards("4H", "5H", "6H"))
+    assert is_run(cards("AH", "2H", "3H"))  # as bajo
+    assert is_run(cards("QH", "KH", "AH"))  # as alto
+    assert not is_run(cards("KH", "AH", "2H"))  # no da la vuelta
+    assert not is_run(cards("4H", "5H", "7H"))
+    assert not is_run(cards("4H", "5S", "6H"))
+    assert not is_run(cards("AH", "2H", "3H"), ace="high")
+    assert not is_run(cards("QH", "KH", "AH"), ace="low")
+    assert is_run(cards(*[f"{r}H" for r in range(1, 11)]))  # 10 cartas
+    assert not is_run(cards(*[f"{r}H" for r in range(1, 12)]))  # 11 > max
+
+
+def mk(hands, top="2S", stock=("3C", "4C", "5C"), rules=None):
+    g = Game.new(["a", "b"], rules, seed=1)
+    for p, h in zip(g.players, hands):
+        p.hand = cards(*h)
+    g.stock = cards(*stock)
+    g.discard = cards(top)
+    return g
+
+
+def test_turn_flow_and_discard():
+    g = mk([["9S"] * 0 + ["KS", "QD", "2H"], ["3S"]])
+    with pytest.raises(RuleError):
+        g.draw_stock("b")  # no es su turno
+    g.draw_stock("a")
+    with pytest.raises(RuleError):
+        g.draw_stock("a")  # ya robó
+    g.discard_card("a", Card.parse("KS"))
+    assert g.current.id == "b" and g.discard[-1] == Card.parse("KS")
+
+
+def test_win_by_ten_on_table():
+    # 9 en mano + roba 10ª: 777 + 456 de picas + 8H9H10H JH(4) = 3+3+4 = 10
+    hand = ["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"]
+    g = mk([hand, ["3S"]], stock=("JH",))
+    g.draw_stock("a")
+    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    assert g.phase == "over" and g.winner == "a"
+
+
+def test_no_win_with_nine():
+    g = mk([["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["3S"]], stock=("KC",))
+    g.draw_stock("a")
+    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H")])
+    assert g.phase == "play" and g.winner is None
+    g.discard_card("a", Card.parse("KC"))
+
+
+def test_desmoche_valid_and_invalid():
+    # mesa: escalera 4-5-6-7 de picas y trío de 7. Desmoche: el 7S pasa al trío -> 4-5-6 + 7S7H7D7C
+    g = mk([["7C", "KD", "2D"], ["3S"]], stock=("9C",))
+    g.players[0].melds = [cards("4S", "5S", "6S", "7S"), cards("7H", "7D", "7C")]
+    g.players[0].hand = cards("KD", "2D", "AC")
+    g.draw_stock("a")
+    # inválido: dejar la escalera en 4-5 (2 cartas)
+    with pytest.raises(RuleError):
+        g.arrange("a", [cards("4S", "5S"), cards("6S", "7S", "7H", "7D", "7C")])
+    # inválido: quitar cartas de la mesa
+    with pytest.raises(RuleError):
+        g.arrange("a", [cards("4S", "5S", "6S")])
+    # válido: 4-5-6 de picas y 7S + trío de 7 pasa a cuarteto
+    g.arrange("a", [cards("4S", "5S", "6S"), cards("7S", "7H", "7D", "7C")])
+    assert len(g.players[0].melds) == 2
+
+
+def test_arrange_requires_cards_in_hand():
+    g = mk([["KD", "2D", "AC"], ["3S"]], stock=("9C",))
+    g.draw_stock("a")
+    with pytest.raises(RuleError):
+        g.arrange("a", [cards("7S", "7H", "7D")])
+
+
+def test_extend_other():
+    g = mk([["KD", "2D", "AC"], ["3S"]], stock=("4H",))
+    g.players[1].melds = [cards("7S", "7H", "7D")]
+    g.players[0].hand = cards("7C", "2D", "AC")
+    g.draw_stock("a")
+    with pytest.raises(RuleError):
+        g.extend_other("a", "b", 0, cards("2D"))
+    g.extend_other("a", "b", 0, cards("7C"))
+    assert len(g.players[1].melds[0]) == 4
+    g2 = mk([["7C"], ["3S"]], stock=("4H",), rules=Rules(extend_others=False))
+    g2.players[1].melds = [cards("7S", "7H", "7D")]
+    g2.draw_stock("a")
+    with pytest.raises(RuleError):
+        g2.extend_other("a", "b", 0, cards("7C"))
+
+
+def test_view_hides_other_hands():
+    g = Game.new(["a", "b"], seed=3)
+    v = g.view_for("a")
+    assert v["players"][0]["hand"] is not None and v["players"][1]["hand"] is None
+    assert v["players"][1]["hand_count"] == 9
+
+
+def test_stock_reshuffle():
+    g = mk([["KD"], ["3S"]], stock=())
+    g.discard = cards("2S", "3S", "4S")
+    c = g.draw_stock("a")
+    assert g.discard == cards("4S") and c in cards("2S", "3S")
+
+
+def test_full_random_games_stay_consistent():
+    import random
+
+    for seed in range(200):
+        g = Game.new(["a", "b", "c"], seed=seed)
+        rng = random.Random(seed)
+        for _ in range(300):
+            if g.phase == "over":
+                break
+            pid = g.current.id
+            g.draw_stock(pid) if rng.random() < 0.5 or not g.discard else g.draw_discard(pid)
+            g.discard_card(pid, rng.choice(g.current.hand))
+        total = sum(len(p.hand) + p.table_count() for p in g.players) + len(g.stock) + len(g.discard)
+        assert total == 52
