@@ -19,7 +19,9 @@ TEST_ENV = {
 with patch.dict(os.environ, TEST_ENV):
     from app.auth import decode_access_token, hash_refresh, login_limiter
     from app.db import Base, get_db
-    from app.models import Invite, RefreshToken, User, utcnow
+    from app.auth import password_hasher
+    from app.models import RefreshToken, User, utcnow
+    from app.routers.admin import router as admin_router
     from app.routers.auth import router
 
 
@@ -32,6 +34,7 @@ def client(monkeypatch):
     sessions = sessionmaker(bind=engine, expire_on_commit=False)
     app = FastAPI()
     app.include_router(router)
+    app.include_router(admin_router)
 
     def override_db():
         with sessions() as db:
@@ -46,49 +49,15 @@ def client(monkeypatch):
     login_limiter.failures.clear()
 
 
-def invitation(client):
-    response = client.post('/admin/invites', headers={'X-Admin-Token': os.environ['ADMIN_TOKEN']})
-    assert response.status_code == 201
-    code = response.json()['code']
-    assert len(code) == 10 and set(code) <= set('ABCDEFGHJKMNPQRSTUVWXYZ23456789')
-    return code
-
-
-def register(client, code=None, username='amigo'):
-    return client.post('/auth/register', json={
-        'invite_code': code or invitation(client), 'username': username,
-        'display_name': 'Amigo', 'password': 'clave-segura',
-    })
+def register(client, username='amigo'):
+    """Crea un usuario con contraseña directo en la BD (el registro ahora es solo por Google/Facebook)."""
+    with client.sessions() as db:
+        db.add(User(username=username, display_name='Amigo', password_hash=password_hasher.hash('clave-segura')))
+        db.commit()
 
 
 def login(client, **overrides):
     return client.post('/auth/login', json={'username': 'amigo', 'password': 'clave-segura', **overrides})
-
-
-def test_register_and_reused_invitation(client):
-    code = invitation(client)
-    result = register(client, code)
-    assert result.status_code == 201
-    assert 'password_hash' not in result.json()
-    assert register(client, code, 'otro').status_code == 400
-    with client.sessions() as db:
-        invite = db.scalar(select(Invite).where(Invite.code == code))
-        assert invite.used_by == result.json()['id']
-        assert db.get(User, invite.used_by).password_hash.startswith('$argon2id$')
-
-
-def test_invalid_expired_and_duplicate_registration(client):
-    assert register(client, 'AAAAAAAAAA').status_code == 400
-    code = invitation(client)
-    with client.sessions() as db:
-        invite = db.scalar(select(Invite).where(Invite.code == code))
-        invite.expires_at = utcnow() - timedelta(seconds=1)
-        db.commit()
-    assert register(client, code).status_code == 400
-    assert register(client).status_code == 201
-    other = invitation(client)
-    assert register(client, other).status_code == 409
-    assert register(client, other, 'otro').status_code == 201
 
 
 def test_login_me_and_bad_credentials(client):
@@ -146,6 +115,18 @@ def test_rate_limit_and_expiry(client, monkeypatch):
     assert login(client).status_code == 200
 
 
-def test_admin_requires_token(client):
-    assert client.post('/admin/invites').status_code == 403
-    assert client.post('/admin/invites', headers={'X-Admin-Token': 'bad'}).status_code == 403
+def test_admin_requires_token_and_manages_allowlist(client):
+    assert client.post('/admin/allowed-emails', json={'email': 'a@b.com'}).status_code == 403
+    assert client.post('/admin/allowed-emails', headers={'X-Admin-Token': 'bad'}, json={'email': 'a@b.com'}).status_code == 403
+    h = {'X-Admin-Token': os.environ['ADMIN_TOKEN']}
+    assert client.post('/admin/allowed-emails', headers=h, json={'email': 'Amigo@Gmail.com'}).json() == {'email': 'amigo@gmail.com'}
+    assert client.post('/admin/allowed-emails', headers=h, json={'email': 'amigo@gmail.com'}).status_code == 201  # idempotente
+    assert client.post('/admin/allowed-emails', headers=h, json={'email': 'no-es-correo'}).status_code == 422
+    assert client.get('/admin/allowed-emails', headers=h).json() == ['amigo@gmail.com']
+    assert client.delete('/admin/allowed-emails/AMIGO@gmail.com', headers=h).status_code == 204
+    assert client.get('/admin/allowed-emails', headers=h).json() == []
+
+
+def test_registration_by_password_is_gone(client):
+    assert client.post('/auth/register', json={}).status_code in (404, 405)
+    assert client.post('/admin/invites', headers={'X-Admin-Token': os.environ['ADMIN_TOKEN']}).status_code in (404, 405)

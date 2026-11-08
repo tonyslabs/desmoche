@@ -13,7 +13,9 @@ from .config import Settings
 from .db import SessionLocal
 from .hub import Hub
 from .models import User
+from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
+from .routers.oauth import router as oauth_router
 from .routers.stats import router as stats_router
 from .ws import make_ws_router
 
@@ -47,6 +49,8 @@ def create_app() -> FastAPI:
         return {"ok": True, "rooms": len(hub.rooms)}
 
     app.include_router(auth_router)
+    app.include_router(oauth_router)
+    app.include_router(admin_router)
     app.include_router(stats_router)
     app.include_router(make_ws_router(hub, _authenticate))
     return app

@@ -16,20 +16,39 @@ class User(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     display_name: Mapped[str] = mapped_column(String(100))
-    password_hash: Mapped[str] = mapped_column(String(255))
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)  # None = solo entra por Google/Facebook
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
-class Invite(Base):
-    __tablename__ = 'invites'
+class OAuthIdentity(Base):
+    """Cuenta de Google/Facebook enlazada a un usuario."""
+    __tablename__ = 'oauth_identities'
+    __table_args__ = (UniqueConstraint('provider', 'subject', name='uq_oauth_provider_subject'),)
     id: Mapped[int] = mapped_column(primary_key=True)
-    code: Mapped[str] = mapped_column(String(10), unique=True)
-    # Null denotes an invitation issued through the bootstrap admin token.
-    created_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'), index=True)
-    used_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'), unique=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    subject: Mapped[str] = mapped_column(String(128))
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class AllowedEmail(Base):
+    """Lista de correos de amigos autorizados a crear cuenta (la mesa es cerrada)."""
+    __tablename__ = 'allowed_emails'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class LoginCode(Base):
+    """Código de un solo uso con el que la app canjea el login social por sus tokens."""
+    __tablename__ = 'login_codes'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    used: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class RefreshToken(Base):
