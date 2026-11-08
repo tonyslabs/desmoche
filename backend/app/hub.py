@@ -9,12 +9,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Awaitable, Callable
 
+from .engine import ai
 from .engine.cards import Card
 from .engine.game import Game, Rules, RuleError
 
 ROOM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 MAX_MELDS, MAX_CARDS = 20, 52
 RATE_PER_SEC = 15
+BOT_NAMES = ["Chele", "Cipote", "Maje"]  # la CPU juega con nombres bien nicas
 
 
 class ProtocolError(Exception):
@@ -47,6 +49,9 @@ class Room:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     seq: int = 0
     db_id: int | None = None
+    bots: list[str] = field(default_factory=list)  # ids de los jugadores CPU
+    round: int = 0  # cuántas manos se han repartido en esta sala (dispara la animación)
+    bot_task: "asyncio.Task | None" = None
 
 
 # hook de persistencia: (room, user_id, action, payload) / (room, winner_id)
@@ -83,7 +88,8 @@ def _rules(raw: object) -> Rules:
 
 class Hub:
     def __init__(self, on_move: MoveHook | None = None, on_finish: FinishHook | None = None,
-                 on_start: StartHook | None = None):
+                 on_start: StartHook | None = None, bot_delay: float = 0.9):
+        self.bot_delay = bot_delay
         self.rooms: dict[str, Room] = {}
         self.conns: dict[str, Conn] = {}  # user_id -> conexión activa
         self.user_room: dict[str, str] = {}
@@ -129,7 +135,14 @@ class Hub:
             code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(5))
             while code in self.rooms:
                 code = "".join(secrets.choice(ROOM_ALPHABET) for _ in range(5))
+            nbots = msg.get("bots", 0)
+            if not isinstance(nbots, int) or isinstance(nbots, bool) or not 0 <= nbots <= 3:
+                raise ProtocolError("bots debe ser un número de 0 a 3")
             room = Room(code, uid, _rules(msg.get("rules")), {uid: conn.name})
+            for i in range(nbots):
+                bid = f"cpu-{i + 1}"
+                room.bots.append(bid)
+                room.members[bid] = BOT_NAMES[i]
             self.rooms[code] = room
             self.user_room[uid] = code
             return await self._broadcast(room)
@@ -142,6 +155,8 @@ class Hub:
                 return await self._broadcast(room)
             if uid in self.user_room:
                 raise ProtocolError("ya estás en otra sala")
+            if room.bots:
+                raise ProtocolError("esa sala es contra la CPU")
             if room.game or len(room.members) >= 4:
                 raise ProtocolError("la sala está llena o ya empezó")
             room.members[uid] = conn.name
@@ -162,52 +177,62 @@ class Hub:
                 if len(room.members) < 2:
                     raise ProtocolError("se necesitan al menos 2 jugadores")
                 room.game = Game.new(list(room.members), room.rules)
-                room.seq = 0
+                room.seq, room.round = 0, room.round + 1
                 if self.on_start:
                     self.on_start(room)
-                return await self._broadcast(room)
-            g = room.game
-            if not g:
-                raise ProtocolError("la partida no ha empezado")
-            payload: dict
-            if t == "draw":
-                src = msg.get("source")
-                if src == "stock":
-                    g.draw_stock(uid)
-                elif src == "discard":
-                    g.draw_discard(uid)
-                else:
-                    raise ProtocolError("source debe ser stock o discard")
-                payload = {"source": src}
-            elif t == "arrange":
-                melds = msg.get("melds")
-                if not isinstance(melds, list) or len(melds) > MAX_MELDS:
-                    raise ProtocolError("juegos inválidos")
-                parsed = [_cards(m) for m in melds]
-                g.arrange(uid, parsed)
-                payload = {"melds": [[c.id for c in m] for m in parsed]}
-            elif t == "extend":
-                idx = msg.get("index")
-                if not isinstance(idx, int) or not isinstance(msg.get("owner"), str):
-                    raise ProtocolError("extend inválido")
-                extra = _cards(msg.get("cards"))
-                g.extend_other(uid, msg["owner"], idx, extra)
-                payload = {"owner": msg["owner"], "index": idx, "cards": [c.id for c in extra]}
-            elif t == "pass":
-                g.pass_turn(uid)
-                payload = {}
-            elif t == "discard":
-                (card,) = _cards([msg.get("card")])
-                g.discard_card(uid, card)
-                payload = {"card": card.id}
+                await self._broadcast(room)
+                return await self._kick_bots(room)
+            await self._game_action(room, uid, t, msg)
+        await self._kick_bots(room)
+
+    async def _game_action(self, room: Room, uid: str, t: str, msg: dict) -> None:
+        """Aplica una acción de juego (con el lock de la sala tomado) y difunde el estado."""
+        g = room.game
+        if not g:
+            raise ProtocolError("la partida no ha empezado")
+        payload: dict
+        if t == "draw":
+            src = msg.get("source")
+            if src == "stock":
+                g.draw_stock(uid)
+            elif src == "discard":
+                g.draw_discard(uid)
             else:
-                raise ProtocolError("acción desconocida")
-            room.seq += 1
-            if self.on_move:
-                self.on_move(room, uid, t, payload)
-            if g.phase == "over" and self.on_finish:
-                self.on_finish(room)
-            await self._broadcast(room)
+                raise ProtocolError("source debe ser stock o discard")
+            payload = {"source": src}
+        elif t == "arrange":
+            melds = msg.get("melds")
+            if not isinstance(melds, list) or len(melds) > MAX_MELDS:
+                raise ProtocolError("juegos inválidos")
+            parsed = [_cards(m) for m in melds]
+            g.arrange(uid, parsed)
+            payload = {"melds": [[c.id for c in m] for m in parsed]}
+        elif t == "extend":
+            idx = msg.get("index")
+            if not isinstance(idx, int) or not isinstance(msg.get("owner"), str):
+                raise ProtocolError("extend inválido")
+            extra = _cards(msg.get("cards"))
+            g.extend_other(uid, msg["owner"], idx, extra)
+            payload = {"owner": msg["owner"], "index": idx, "cards": [c.id for c in extra]}
+        elif t == "give":
+            (card,) = _cards([msg.get("card")])
+            g.give_change(uid, card)
+            payload = {"card": card.id}
+        elif t == "pass":
+            g.pass_turn(uid)
+            payload = {}
+        elif t == "discard":
+            (card,) = _cards([msg.get("card")])
+            g.discard_card(uid, card)
+            payload = {"card": card.id}
+        else:
+            raise ProtocolError("acción desconocida")
+        room.seq += 1
+        if self.on_move:
+            self.on_move(room, uid, t, payload)
+        if g.phase == "over" and self.on_finish:
+            self.on_finish(room)
+        await self._broadcast(room)
 
     async def _leave(self, room: Room, uid: str) -> None:
         if room.game and room.game.phase != "over":
@@ -217,12 +242,71 @@ class Hub:
         c = self.conns.get(uid)
         if c:
             await c.send({"t": "left"})
-        if not room.members:
+        humans = [u for u in room.members if u not in room.bots]
+        if not humans:  # sin humanos la sala (y sus CPU) desaparece
             self.rooms.pop(room.code, None)
             return
         if room.host == uid:
-            room.host = next(iter(room.members))
+            room.host = humans[0]
         await self._broadcast(room)
+
+    # ---------- CPU ----------
+    def _bots_pending(self, room: Room) -> bool:
+        g = room.game
+        if not room.bots or not g or g.phase == "over":
+            return False
+        if g.phase == "swap":
+            return any(b not in g.given for b in room.bots)
+        return g.current.id in room.bots
+
+    async def _kick_bots(self, room: Room) -> None:
+        if self._bots_pending(room) and not (room.bot_task and not room.bot_task.done()):
+            room.bot_task = asyncio.create_task(self._bot_loop(room))
+
+    async def wait_bots(self, room: Room) -> None:
+        """Espera a que las CPU terminen sus jugadas pendientes (útil en tests)."""
+        while room.bot_task and not room.bot_task.done():
+            await asyncio.sleep(0)
+
+    async def _bot_loop(self, room: Room) -> None:
+        while self.rooms.get(room.code) is room and self._bots_pending(room):
+            await asyncio.sleep(self.bot_delay)
+            async with room.lock:
+                if not self._bots_pending(room):
+                    break
+                try:
+                    await self._bot_step(room)
+                except (RuleError, ProtocolError):
+                    await self._bot_fallback(room)
+
+    async def _bot_step(self, room: Room) -> None:
+        g = room.game
+        assert g is not None
+        if g.phase == "swap":
+            bid = next(b for b in room.bots if b not in g.given)
+            card = ai.choose_discard(g._player(bid))
+            return await self._game_action(room, bid, "give", {"card": card.id})
+        p = g.current
+        if g.phase == "draw":
+            return await self._game_action(room, p.id, "draw", {"source": ai.choose_draw(g, p)})
+        melds = ai.choose_play(g, p)
+        if melds is not None:
+            await self._game_action(room, p.id, "arrange", {"melds": [[c.id for c in m] for m in melds]})
+        else:
+            await self._game_action(room, p.id, "discard", {"card": ai.choose_discard(p).id})
+
+    async def _bot_fallback(self, room: Room) -> None:
+        """Si una jugada de la CPU falla (p. ej. mazo vacío), pasa o descarta para no trabar la mesa."""
+        g = room.game
+        if g is None or g.phase == "over":
+            return
+        try:
+            if g.phase == "draw":
+                await self._game_action(room, g.current.id, "pass", {})
+            elif g.phase == "play":
+                await self._game_action(room, g.current.id, "discard", {"card": ai.choose_discard(g.current).id})
+        except (RuleError, ProtocolError):
+            pass
 
     # ---------- difusión ----------
     def room_info(self, room: Room) -> dict:
@@ -231,8 +315,10 @@ class Hub:
             "host": room.host,
             "rules": room.rules.to_dict(),
             "started": room.game is not None,
+            "round": room.round,
             "members": [
-                {"id": u, "name": n, "connected": u in self.conns} for u, n in room.members.items()
+                {"id": u, "name": n, "connected": u in room.bots or u in self.conns, "bot": u in room.bots}
+                for u, n in room.members.items()
             ],
         }
 

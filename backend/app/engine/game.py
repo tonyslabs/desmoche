@@ -31,6 +31,7 @@ class Rules:
     extend_others: bool = True  # pegar cartas a juegos ajenos
     allow_take_back: bool = False  # devolver cartas bajadas a la mano
     reshuffle_discard: bool = True
+    dar_cambio: bool = True  # antes de jugar, cada uno da una carta al de su izquierda
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -54,9 +55,12 @@ class Game:
     stock: list[Card] = field(default_factory=list)
     discard: list[Card] = field(default_factory=list)
     turn: int = 0
-    phase: str = "draw"  # draw | play | over
+    phase: str = "draw"  # swap | draw | play | over
     winner: str | None = None
     rng: random.Random = field(default_factory=random.Random)
+    # Dar Cambio: carta que cada jugador dio (giver -> carta) y las ya recibidas
+    given: dict[str, Card] = field(default_factory=dict)
+    received: dict[str, Card] = field(default_factory=dict)
 
     # ---------- creación ----------
     @staticmethod
@@ -70,7 +74,8 @@ class Game:
         for p in players:
             p.hand = [deck.pop() for _ in range(rules.hand_size)]
         discard = [deck.pop()]
-        return Game(players=players, rules=rules, stock=deck, discard=discard, rng=rng)
+        return Game(players=players, rules=rules, stock=deck, discard=discard, rng=rng,
+                    phase="swap" if rules.dar_cambio else "draw")
 
     # ---------- helpers ----------
     @property
@@ -86,6 +91,8 @@ class Game:
     def _check_turn(self, pid: str, phase: str) -> Player:
         if self.phase == "over":
             raise RuleError("la mano terminó")
+        if self.phase == "swap":
+            raise RuleError("primero hay que dar cambio")
         if self._player(pid).passed:
             raise RuleError("ya pasaste: esperas a ver cómo termina la mano")
         if self.current.id != pid:
@@ -178,6 +185,37 @@ class Game:
         self.discard.append(card)
         self._advance()
 
+    # ---------- Dar Cambio ----------
+    def left_of(self, pid: str) -> Player:
+        """El jugador a la izquierda = el siguiente en el orden de turnos."""
+        idx = next(i for i, p in enumerate(self.players) if p.id == pid)
+        return self.players[(idx + 1) % len(self.players)]
+
+    def give_change(self, pid: str, card: Card) -> None:
+        """Das una carta a tu izquierda. La que te dan NO la levantas hasta que des la tuya."""
+        if self.phase != "swap":
+            raise RuleError("ya no es momento de dar cambio")
+        p = self._player(pid)
+        if pid in self.given:
+            raise RuleError("ya diste tu cambio")
+        if card not in p.hand:
+            raise RuleError("esa carta no está en tu mano")
+        p.hand.remove(card)
+        self.given[pid] = card
+        self._settle_swaps()
+
+    def _settle_swaps(self) -> None:
+        n = len(self.players)
+        for i, p in enumerate(self.players):
+            giver = self.players[(i - 1) % n]
+            # recibes la del que está a tu derecha solo si tú ya diste la tuya
+            if p.id in self.given and giver.id in self.given and p.id not in self.received:
+                card = self.given[giver.id]
+                self.received[p.id] = card
+                p.hand.append(card)
+        if len(self.received) == n:
+            self.phase, self.turn = "draw", 0
+
     def pass_turn(self, pid: str) -> None:
         """Pasar: solo al inicio de tu turno (antes de robar). Tu mano queda congelada.
         Si todos pasan la mano termina sin ganador y sin consecuencias para nadie."""
@@ -210,14 +248,19 @@ class Game:
             "winner": self.winner,
             "stock": len(self.stock),
             "discard_top": self.discard[-1].id if self.discard else None,
+            "received": self.received[pid].id if pid in self.received else None,
+            "swap_to": self.left_of(pid).id,
             "players": [
                 {
                     "id": p.id,
                     "hand": [c.id for c in p.hand] if p.id == pid else None,
                     "hand_count": len(p.hand),
                     "passed": p.passed,
+                    "gave": p.id in self.given,
+                    # carta en camino hacia ti que aún no puedes levantar
+                    "incoming": (p.id not in self.given) and (self.players[(i - 1) % len(self.players)].id in self.given),
                     "melds": [[c.id for c in m] for m in p.melds],
                 }
-                for p in self.players
+                for i, p in enumerate(self.players)
             ],
         }

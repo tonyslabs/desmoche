@@ -31,7 +31,7 @@ def test_runs():
 
 
 def mk(hands, top="2S", stock=("3C", "4C", "5C"), rules=None):
-    g = Game.new(["a", "b"], rules, seed=1)
+    g = Game.new(["a", "b"], rules or Rules(dar_cambio=False), seed=1)
     for p, h in zip(g.players, hands):
         p.hand = cards(*h)
     g.stock = cards(*stock)
@@ -100,7 +100,7 @@ def test_extend_other():
         g.extend_other("a", "b", 0, cards("2D"))
     g.extend_other("a", "b", 0, cards("7C"))
     assert len(g.players[1].melds[0]) == 4
-    g2 = mk([["7C"], ["3S"]], stock=("4H",), rules=Rules(extend_others=False))
+    g2 = mk([["7C"], ["3S"]], stock=("4H",), rules=Rules(extend_others=False, dar_cambio=False))
     g2.players[1].melds = [cards("7S", "7H", "7D")]
     g2.draw_stock("a")
     with pytest.raises(RuleError):
@@ -108,7 +108,7 @@ def test_extend_other():
 
 
 def test_view_hides_other_hands():
-    g = Game.new(["a", "b"], seed=3)
+    g = Game.new(["a", "b"], Rules(dar_cambio=False), seed=3)
     v = g.view_for("a")
     assert v["players"][0]["hand"] is not None and v["players"][1]["hand"] is None
     assert v["players"][1]["hand_count"] == 9
@@ -125,7 +125,7 @@ def test_full_random_games_stay_consistent():
     import random
 
     for seed in range(200):
-        g = Game.new(["a", "b", "c"], seed=seed)
+        g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), seed=seed)
         rng = random.Random(seed)
         for _ in range(300):
             if g.phase == "over":
@@ -139,7 +139,7 @@ def test_full_random_games_stay_consistent():
 
 # ---------- Pasar ----------
 def mk3(top="2S"):
-    g = Game.new(["a", "b", "c"], seed=1)
+    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), seed=1)
     for p in g.players:
         p.hand = cards("KS", "QD", "2H")
     g.stock = cards("3C", "4C", "5C", "6C", "7C")
@@ -206,3 +206,52 @@ def test_passed_players_melds_can_still_be_extended_by_others():
 def test_view_exposes_passed():
     g = mk3(); g.pass_turn("a")
     assert [p["passed"] for p in g.view_for("b")["players"]] == [True, False, False]
+
+
+# ---------- Dar Cambio ----------
+def test_dar_cambio_flow_three_players():
+    g = Game.new(["a", "b", "c"], seed=5)
+    assert g.phase == "swap"
+    hands = {p.id: list(p.hand) for p in g.players}
+    with pytest.raises(RuleError, match="dar cambio"):
+        g.draw_stock("a")  # no se puede jugar antes del cambio
+    give_a = hands["a"][0]
+    g.give_change("a", give_a)
+    assert len(g.players[0].hand) == 8 and give_a not in g.players[0].hand
+    # b ya tiene una carta en camino (de a), pero NO la levanta hasta dar la suya
+    v = g.view_for("b")
+    assert v["players"][1]["incoming"] is True and v["received"] is None
+    assert give_a not in g.players[1].hand
+    with pytest.raises(RuleError, match="ya diste"):
+        g.give_change("a", hands["a"][1])
+    give_b = hands["b"][0]
+    g.give_change("b", give_b)
+    assert give_a in g.players[1].hand and len(g.players[1].hand) == 9  # ahora sí la recibe
+    assert g.view_for("b")["received"] == give_a.id
+    assert g.phase == "swap"
+    g.give_change("c", hands["c"][0])
+    # todos recibieron: a <- c, b <- a, c <- b ; empieza el juego
+    assert g.phase == "draw" and g.current.id == "a"
+    assert hands["c"][0] in g.players[0].hand and give_b in g.players[2].hand
+    assert all(len(p.hand) == 9 for p in g.players)
+
+
+def test_dar_cambio_validations_and_two_players():
+    g = Game.new(["a", "b"], seed=2)
+    with pytest.raises(RuleError, match="no está en tu mano"):
+        g.give_change("a", g.players[1].hand[0])
+    ca, cb = g.players[0].hand[0], g.players[1].hand[0]
+    g.give_change("b", cb); g.give_change("a", ca)
+    assert cb in g.players[0].hand and ca in g.players[1].hand and g.phase == "draw"
+    with pytest.raises(RuleError, match="ya no es momento"):
+        g.give_change("a", g.players[0].hand[0])
+
+
+def test_dar_cambio_can_be_disabled():
+    assert Game.new(["a", "b"], Rules(dar_cambio=False)).phase == "draw"
+
+
+def test_cannot_pass_during_swap():
+    g = Game.new(["a", "b"], seed=2)
+    with pytest.raises(RuleError):
+        g.pass_turn("a")
