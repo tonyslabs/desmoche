@@ -16,11 +16,9 @@ class Settings(BaseSettings):
     ADMIN_TOKEN: str = Field(min_length=32)
     CORS_ORIGINS: list[str] = Field(default_factory=list)
 
-    # Login social (Google / Facebook). Vacío = proveedor desactivado.
+    # Login con Google. Vacío = proveedor desactivado.
     GOOGLE_CLIENT_ID: str = ''
     GOOGLE_CLIENT_SECRET: str = ''
-    FACEBOOK_APP_ID: str = ''
-    FACEBOOK_APP_SECRET: str = ''
     # URL pública del API: de aquí salen los redirect URIs que se registran en Google/Facebook
     PUBLIC_API_URL: str = 'http://localhost:8000'
     # A dónde puede volver la app tras el login (coincidencia exacta)

@@ -15,7 +15,6 @@ TEST_ENV = {
     'JWT_SECRET': 'test-jwt-secret-independent-32-characters',
     'ADMIN_TOKEN': 'test-admin-secret-independent-32-characters',
     'GOOGLE_CLIENT_ID': 'gid', 'GOOGLE_CLIENT_SECRET': 'gsecret',
-    'FACEBOOK_APP_ID': 'fid', 'FACEBOOK_APP_SECRET': 'fsecret',
     'PUBLIC_API_URL': 'https://api.example.test',
     'APP_REDIRECTS': '["http://localhost:8081/", "desmoche://auth"]',
 }
@@ -27,8 +26,7 @@ with patch.dict(os.environ, TEST_ENV):
     from app.routers.auth import router as auth_router
 
 WEB = 'http://localhost:8081/'
-PROFILE = {'google': {'sub': 'g-123', 'name': 'Ana Pérez', 'email': 'Ana@Gmail.com', 'email_verified': True},
-           'facebook': {'id': 'f-456', 'name': 'Beto Ruiz', 'email': 'beto@hotmail.com'}}
+PROFILE = {'google': {'sub': 'g-123', 'name': 'Ana Pérez', 'email': 'Ana@Gmail.com', 'email_verified': True}}
 
 
 @pytest.fixture
@@ -52,8 +50,7 @@ def client(monkeypatch):
         seen.setdefault('calls', []).append(url)
         if request.url.path in ('/token', '/oauth/access_token'):  # canje del code
             return httpx.Response(200, json={'access_token': 'tok'})
-        who = 'google' if 'googleapis' in url else 'facebook'
-        return httpx.Response(200, json=seen.get('profile') or PROFILE[who])
+        return httpx.Response(200, json=seen.get('profile') or PROFILE['google'])
 
     monkeypatch.setattr(oauth, 'http_client', lambda: httpx.Client(transport=httpx.MockTransport(provider_handler)))
     with TestClient(app, base_url='https://testserver', follow_redirects=False) as c:
@@ -82,9 +79,9 @@ def result(resp):
 
 
 def test_providers_flags(client, monkeypatch):
-    assert client.get('/auth/providers').json() == {'google': True, 'facebook': True}
-    monkeypatch.setenv('FACEBOOK_APP_SECRET', '')
-    assert client.get('/auth/providers').json() == {'google': True, 'facebook': False}
+    assert client.get('/auth/providers').json() == {'google': True}
+    monkeypatch.setenv('GOOGLE_CLIENT_SECRET', '')
+    assert client.get('/auth/providers').json() == {'google': False}
 
 
 def test_start_builds_provider_url_and_rejects_bad_redirect(client):
@@ -92,10 +89,9 @@ def test_start_builds_provider_url_and_rejects_bad_redirect(client):
     assert r.headers['location'].startswith('https://accounts.google.com/o/oauth2/v2/auth?')
     assert q['client_id'] == ['gid'] and q['redirect_uri'] == ['https://api.example.test/auth/google/callback']
     assert 'openid' in q['scope'][0] and 'desmoche_oauth_nonce' in r.headers['set-cookie']
-    _, qf = begin(client, 'facebook')
-    assert qf['client_id'] == ['fid'] and qf['scope'] == ['public_profile,email']
     assert client.get('/auth/google/start', params={'redirect': 'https://evil.test/'}).status_code == 400
     assert client.get('/auth/google/start', params={'redirect': 'http://localhost:8081/x'}).status_code == 400
+    assert client.get('/auth/facebook/start', params={'redirect': WEB}).status_code == 404  # descartado
     assert client.get('/auth/twitter/start', params={'redirect': WEB}).status_code == 404
 
 
@@ -104,8 +100,8 @@ def test_unconfigured_provider_is_501(client, monkeypatch):
     assert client.get('/auth/google/start', params={'redirect': WEB}).status_code == 501
 
 
-@pytest.mark.parametrize('provider,email', [('google', 'ana@gmail.com'), ('facebook', 'beto@hotmail.com')])
-def test_full_login_creates_user_and_exchange(client, provider, email):
+def test_full_login_creates_user_and_exchange(client):
+    provider, email = 'google', 'ana@gmail.com'
     allow(client, email)
     _, q = begin(client, provider)
     resp = finish(client, provider, q['state'][0])
@@ -114,7 +110,7 @@ def test_full_login_creates_user_and_exchange(client, provider, email):
     tokens = client.post('/auth/exchange', json={'code': out['code']})
     assert tokens.status_code == 200
     me = client.get('/auth/me', headers={'Authorization': 'Bearer ' + tokens.json()['access_token']}).json()
-    assert me['display_name'] in ('Ana Pérez', 'Beto Ruiz') and me['username'] in (email.split('@')[0],)
+    assert me['display_name'] == 'Ana Pérez' and me['username'] == 'ana'
     with client.sessions() as db:
         u = db.scalar(select(User))
         assert u.email == email and u.password_hash is None
@@ -136,22 +132,21 @@ def test_unverified_or_missing_email_is_rejected(client):
     client.seen['profile'] = {'sub': 'g-1', 'name': 'X', 'email': 'ana@gmail.com', 'email_verified': False}
     _, q = begin(client)
     assert result(finish(client, 'google', q['state'][0])) == {'error': 'sin_correo'}
-    client.seen['profile'] = {'id': 'f-9', 'name': 'Sin correo'}
-    _, q = begin(client, 'facebook')
-    assert result(finish(client, 'facebook', q['state'][0])) == {'error': 'sin_correo'}
+    client.seen['profile'] = {'sub': 'g-9', 'name': 'Sin correo'}
+    _, q = begin(client)
+    assert result(finish(client, 'google', q['state'][0])) == {'error': 'sin_correo'}
 
 
-def test_returning_user_and_second_provider_link_same_account(client):
+def test_returning_user_does_not_duplicate_and_links_existing_email(client):
     allow(client, 'ana@gmail.com')
     _, q = begin(client); finish(client, 'google', q['state'][0])
-    _, q = begin(client); out = result(finish(client, 'google', q['state'][0]))  # vuelve a entrar
-    assert 'code' in out
-    # mismo correo por Facebook: se enlaza al mismo usuario, no se duplica
-    client.seen['profile'] = {'id': 'f-777', 'name': 'Ana', 'email': 'ana@gmail.com'}
-    _, q = begin(client, 'facebook'); assert 'code' in result(finish(client, 'facebook', q['state'][0]))
+    _, q = begin(client); assert 'code' in result(finish(client, 'google', q['state'][0]))  # vuelve a entrar
+    # cuenta preexistente con ese correo (p. ej. creada antes con contraseña): se enlaza, no se duplica
     with client.sessions() as db:
-        assert len(db.scalars(select(User)).all()) == 1
-        assert sorted(i.provider for i in db.scalars(select(OAuthIdentity))) == ['facebook', 'google']
+        db.query(OAuthIdentity).delete(); db.commit()
+    _, q = begin(client); assert 'code' in result(finish(client, 'google', q['state'][0]))
+    with client.sessions() as db:
+        assert len(db.scalars(select(User)).all()) == 1 and len(db.scalars(select(OAuthIdentity)).all()) == 1
 
 
 def test_known_identity_survives_allowlist_removal(client):
@@ -168,7 +163,7 @@ def test_state_nonce_and_cancel_checks(client):
     _, q = begin(client)
     state = q['state'][0]
     assert client.get('/auth/google/callback', params={'code': 'x', 'state': 'basura'}).status_code == 400
-    assert client.get('/auth/facebook/callback', params={'code': 'x', 'state': state}).status_code == 400  # estado de otro proveedor
+    assert client.get('/auth/facebook/callback', params={'code': 'x', 'state': state}).status_code == 404  # proveedor descartado
     client.cookies.clear()  # otro navegador: sin cookie de nonce
     assert result(finish(client, 'google', state)) == {'error': 'sesion'}
     _, q = begin(client)

@@ -7,14 +7,13 @@ import { api } from '../net';
 import { Provider, useStore } from '../store';
 import { colors, fonts, hardShadow, radius, space } from '../theme';
 
-function SocialBtn({ provider, enabled, onPress }: { provider: Provider; enabled: boolean; onPress: () => void }) {
-  const g = provider === 'google';
+function GoogleBtn({ enabled, onPress }: { enabled: boolean; onPress: () => void }) {
   return (
     <Pressable onPress={onPress} disabled={!enabled} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.ink, borderRadius: radius.s, paddingVertical: 13, paddingHorizontal: 16, opacity: enabled ? 1 : 0.45, transform: [{ translateX: pressed ? 2 : 0 }, { translateY: pressed ? 2 : 0 }] }, hardShadow as object]}>
-      <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: g ? colors.cherry : colors.ink, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ fontFamily: fonts.display, fontSize: 16, color: colors.paper, marginTop: -1 }}>{g ? 'G' : 'f'}</Text>
+      <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: colors.cherry, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ fontFamily: fonts.display, fontSize: 16, color: colors.paper, marginTop: -1 }}>G</Text>
       </View>
-      <Text style={{ fontFamily: fonts.monoBold, fontSize: 14, color: colors.ink, letterSpacing: 0.5, flex: 1 }}>CONTINUAR CON {g ? 'GOOGLE' : 'FACEBOOK'}</Text>
+      <Text style={{ fontFamily: fonts.monoBold, fontSize: 14, color: colors.ink, letterSpacing: 0.5, flex: 1 }}>CONTINUAR CON GOOGLE</Text>
       {!enabled && <Text style={{ fontFamily: fonts.mono, fontSize: 10, color: colors.mute }}>PRONTO</Text>}
     </Pressable>
   );
@@ -24,13 +23,13 @@ export function AuthScreen() {
   const { login, social, authError } = useStore();
   const { width } = useWindowDimensions();
   const wide = width >= 900;
-  const [prov, setProv] = useState<{ google: boolean; facebook: boolean } | null>(null);
+  const [prov, setProv] = useState<{ google: boolean } | null>(null);
   const [showPass, setShowPass] = useState(false);
   const [f, setF] = useState({ username: '', password: '' });
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api('/auth/providers', {}, false).then(setProv).catch(() => setProv({ google: false, facebook: false })); }, []);
+  useEffect(() => { api('/auth/providers', {}, false).then(setProv).catch(() => setProv({ google: false })); }, []);
 
   const submit = async () => {
     setBusy(true); setErr(null);
@@ -59,8 +58,7 @@ export function AuthScreen() {
             <View style={[{ backgroundColor: colors.felt, borderWidth: 2, borderColor: colors.paper, borderRadius: radius.s, padding: space.l, gap: 14 }]}>
               <Text style={{ fontFamily: fonts.display, fontSize: 28, color: colors.paper, letterSpacing: -0.5 }}>Siéntate a la mesa</Text>
               <ErrorBar msg={authError ?? err} />
-              <SocialBtn provider="google" enabled={!!prov?.google} onPress={() => go('google')} />
-              <SocialBtn provider="facebook" enabled={!!prov?.facebook} onPress={() => go('facebook')} />
+              <GoogleBtn enabled={!!prov?.google} onPress={() => go('google')} />
               <Mono color={colors.chalk} size={11}>Si es tu primera vez, tu correo tiene que estar en la lista de amigos de darius.</Mono>
 
               <Pressable onPress={() => setShowPass(!showPass)} style={{ marginTop: 4 }}>

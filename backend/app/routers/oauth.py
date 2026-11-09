@@ -1,4 +1,4 @@
-"""Login con Google y Facebook (flujo de código en el servidor).
+"""Login con Google (flujo de código en el servidor).
 
 1. La app abre  GET /auth/{provider}/start?redirect=<url de la app>  (navegador / pestaña del sistema).
 2. El proveedor devuelve al usuario a  /auth/{provider}/callback  con un `code`.
@@ -39,12 +39,6 @@ PROVIDERS = {
         'userinfo': 'https://openidconnect.googleapis.com/v1/userinfo',
         'scope': 'openid email profile',
     },
-    'facebook': {  # sin número de versión: Graph usa la versión por defecto de la app
-        'authorize': 'https://www.facebook.com/dialog/oauth',
-        'token': 'https://graph.facebook.com/oauth/access_token',
-        'userinfo': 'https://graph.facebook.com/me',
-        'scope': 'public_profile,email',
-    },
 }
 NONCE_COOKIE = 'desmoche_oauth_nonce'
 STATE_TTL = 600
@@ -57,7 +51,7 @@ def http_client() -> httpx.Client:
 
 def _creds(provider: str) -> tuple[str, str]:
     s = Settings()
-    cid, secret = (s.GOOGLE_CLIENT_ID, s.GOOGLE_CLIENT_SECRET) if provider == 'google' else (s.FACEBOOK_APP_ID, s.FACEBOOK_APP_SECRET)
+    cid, secret = s.GOOGLE_CLIENT_ID, s.GOOGLE_CLIENT_SECRET
     if not cid or not secret:
         raise HTTPException(501, f'{provider} no está configurado')
     return cid, secret
@@ -82,8 +76,7 @@ def _back(redirect: str, **params: str) -> RedirectResponse:
 @router.get('/auth/providers')
 def providers():
     s = Settings()
-    return {'google': bool(s.GOOGLE_CLIENT_ID and s.GOOGLE_CLIENT_SECRET),
-            'facebook': bool(s.FACEBOOK_APP_ID and s.FACEBOOK_APP_SECRET)}
+    return {'google': bool(s.GOOGLE_CLIENT_ID and s.GOOGLE_CLIENT_SECRET)}
 
 
 @router.get('/auth/{provider}/start')
@@ -100,8 +93,7 @@ def start(provider: str, redirect: str, request: Request):
     cfg = PROVIDERS[provider]
     params = {'client_id': cid, 'redirect_uri': _redirect_uri(provider), 'response_type': 'code',
               'scope': cfg['scope'], 'state': state}
-    if provider == 'google':
-        params['prompt'] = 'select_account'
+    params['prompt'] = 'select_account'
     resp = RedirectResponse(cfg['authorize'] + '?' + urlencode(params), status_code=302)
     # la cookie liga el inicio y el final del flujo al mismo navegador (evita login CSRF)
     resp.set_cookie(NONCE_COOKIE, nonce, max_age=STATE_TTL, httponly=True, samesite='lax',
@@ -114,25 +106,15 @@ def _profile(provider: str, code: str) -> dict:
     cid, secret = _creds(provider)
     cfg = PROVIDERS[provider]
     with http_client() as c:
-        if provider == 'google':
-            tok = c.post(cfg['token'], data={'grant_type': 'authorization_code', 'code': code, 'client_id': cid,
-                                             'client_secret': secret, 'redirect_uri': _redirect_uri(provider)})
-        else:
-            tok = c.get(cfg['token'], params={'client_id': cid, 'client_secret': secret, 'code': code,
-                                              'redirect_uri': _redirect_uri(provider)})
+        tok = c.post(cfg['token'], data={'grant_type': 'authorization_code', 'code': code, 'client_id': cid,
+                                         'client_secret': secret, 'redirect_uri': _redirect_uri(provider)})
         tok.raise_for_status()
         access = tok.json()['access_token']
-        if provider == 'google':
-            info = c.get(cfg['userinfo'], headers={'Authorization': f'Bearer {access}'})
-        else:
-            info = c.get(cfg['userinfo'], params={'fields': 'id,name,email', 'access_token': access})
+        info = c.get(cfg['userinfo'], headers={'Authorization': f'Bearer {access}'})
         info.raise_for_status()
         d = info.json()
-    if provider == 'google':
-        return {'subject': str(d['sub']), 'name': d.get('name') or '', 'email': (d.get('email') or '').lower(),
-                'verified': bool(d.get('email_verified'))}
-    return {'subject': str(d['id']), 'name': d.get('name') or '', 'email': (d.get('email') or '').lower(),
-            'verified': bool(d.get('email'))}  # Facebook solo devuelve correos ya verificados
+    return {'subject': str(d['sub']), 'name': d.get('name') or '', 'email': (d.get('email') or '').lower(),
+            'verified': bool(d.get('email_verified'))}
 
 
 def _username_for(db: Session, email: str, name: str) -> str:
@@ -154,7 +136,7 @@ def _resolve_user(db: Session, provider: str, prof: dict) -> User:
         raise PermissionError('sin_correo')
     if db.scalar(select(AllowedEmail.id).where(AllowedEmail.email == email)) is None:
         raise PermissionError('no_autorizado')
-    user = db.scalar(select(User).where(User.email == email))  # mismo amigo entrando con el otro proveedor
+    user = db.scalar(select(User).where(User.email == email))  # cuenta ya creada con ese correo
     if user is None:
         user = User(username=_username_for(db, email, prof['name']), display_name=(prof['name'] or email.split('@')[0])[:100],
                     email=email, password_hash=None)

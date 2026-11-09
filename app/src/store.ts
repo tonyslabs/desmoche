@@ -10,14 +10,14 @@ export interface RoomInfo { code: string; host: string; rules: Rules; started: b
 export interface Me { id: number; username: string; display_name: string }
 export type Screen = 'boot' | 'auth' | 'lobby' | 'game' | 'ranking';
 
-export type Provider = 'google' | 'facebook';
+export type Provider = 'google';
 const NATIVE_REDIRECT = 'desmoche://auth';
 const AUTH_ERRORS: Record<string, string> = {
   no_autorizado: 'Tu correo no está en la lista de amigos. Pídele a darius que te agregue.',
   sin_correo: 'Tu cuenta no compartió un correo verificado, y lo necesitamos para saber que eres tú.',
   cancelado: 'Cancelaste el inicio de sesión.',
   sesion: 'La sesión de inicio se perdió. Intenta de nuevo desde este mismo navegador.',
-  proveedor: 'Google o Facebook no respondió bien. Intenta de nuevo en un momento.',
+  proveedor: 'Google no respondió bien. Intenta de nuevo en un momento.',
   reintenta: 'Se cruzaron dos intentos a la vez. Intenta de nuevo.',
 };
 
