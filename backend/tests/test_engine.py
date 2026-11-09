@@ -619,3 +619,82 @@ def test_abandoning_during_color_decision_unblocks_the_table():
     assert g.phase == "color"
     g.abandon("a")  # el único con derecho se va: la mesa no se queda esperando
     assert g.phase == "draw" and g.current.id in ("b", "c") and g.players[0].left and not g.color_pending
+
+
+# ---------- el segundo saque solo se hace si a nadie le sirvió el primero ----------
+def opener_game(hands, stock):
+    g = Game.new([f"p{i}" for i in range(len(hands))], Rules(dar_cambio=False, color_win=False, window_secs=9), seed=1, first=0)
+    for p, h in zip(g.players, hands):
+        p.hand = cards(*h)
+    g.stock, g.discard = cards(*stock), []
+    return g
+
+
+JUNK = ["KS", "QD", "2H"]
+
+
+def test_first_card_serves_someone_else_who_botas_then_normal_circle_no_second_draw():
+    g = opener_game([JUNK, ["4S", "6S", "9H"], ["3C", "8D", "JD"]], ["3C", "4D", "5S"])
+    g.draw_stock("p0"); g.return_card("p0")  # a p0 no le sirve el 5S
+    assert g.current.id == "p0" and g.cycles_left == 1 and g.owed == "p0"  # en principio le debe su segundo saque
+    g.draw_discard("p1")  # pero a p1 sí le sirve: la agarra
+    assert g.owed == "p0" and g.current.id == "p1" and g.phase == "meld"
+    g.arrange("p1", [cards("4S", "5S", "6S")])
+    assert g.owed is None  # le sirvió a alguien: el segundo saque se pierde
+    g.discard_card("p1", Card.parse("9H"))  # botar
+    assert g.current.id == "p2" and g.cycles_left == 1 and g.window_open  # sigue el círculo normal, después de p1
+    g.close_window(); g.draw_stock("p2"); g.return_card("p2")
+    assert g.current.id == "p0" and g.cycles_left == 1 and g.owed is None  # p0 vuelve a jugar normal: un solo saque
+
+
+def test_grabber_returns_it_and_nobody_else_wants_it_so_opener_gets_the_second_draw():
+    g = opener_game([JUNK, ["4S", "6S", "9H"], ["3C", "8D", "JD"]], ["3C", "4D", "5S"])
+    g.draw_stock("p0"); g.return_card("p0")
+    g.draw_discard("p1"); g.return_card("p1")  # p1 la agarró pero al final no la pudo usar
+    assert g.current.id == "p0" and g.phase == "draw" and g.cycles_left == 1 and g.owed == "p0"
+    assert g.window_open and g.discard == cards("5S") and g.claim_blocked == {"p0", "p1"}
+    with pytest.raises(RuleError, match="espera"):
+        g.draw_stock("p0")  # primero corre la ventana otra vez
+    with pytest.raises(RuleError, match="soltaste"):
+        g.draw_discard("p0")  # y quien ya la rechazó no la recoge
+    g.close_window()  # nadie la quiso: ahora sí
+    g.draw_stock("p0")
+    assert g.owed is None and g.phase == "decide"
+    g.return_card("p0")
+    assert g.current.id == "p1" and g.cycles_left == 1  # terminó su segundo saque: sigue el círculo
+
+
+def test_after_a_returned_grab_a_third_player_can_still_take_it_and_cancel_the_second_draw():
+    g = opener_game([JUNK, ["3C", "8D", "JD"], ["4S", "6S", "9H"]], ["3C", "4D", "5S"])
+    g.draw_stock("p0"); g.return_card("p0")
+    g.draw_discard("p1"); g.return_card("p1")  # p1 la regresa
+    assert g.current.id == "p0" and g.owed == "p0"
+    g.draw_discard("p2")  # p2 sí la quiere (aún sin cerrar la ventana)
+    assert g.current.id == "p2" and g.owed == "p0"
+    g.arrange("p2", [cards("4S", "5S", "6S")])
+    assert g.owed is None
+    g.discard_card("p2", Card.parse("9H"))
+    assert g.current.id == "p0" and g.cycles_left == 1 and g.owed is None  # círculo normal después de p2 (a p0 le toca uno solo)
+
+
+def test_second_draw_is_forfeited_when_the_opener_leaves_or_passed():
+    g = opener_game([JUNK, ["4S", "6S", "9H"], ["3C", "8D", "JD"]], ["3C", "4D", "5S"])
+    g.draw_stock("p0"); g.return_card("p0")
+    g.draw_discard("p1")
+    g.abandon("p0")  # el que abrió se va mientras p1 resuelve
+    assert g.owed is None
+    g.return_card("p1")  # p1 no la usa: ya no hay segundo saque que cumplir, sigue el círculo
+    assert g.current.id == "p2" and g.players[0].left
+    h = opener_game([JUNK, ["4S", "6S", "9H"], ["3C", "8D", "JD"]], ["3C", "4D", "5S"])
+    h.draw_stock("p0"); h.return_card("p0")
+    h.close_window()
+    h.pass_turn("p0")  # puede pasar en lugar de su segundo saque
+    assert h.owed is None and h.current.id == "p1" and h.players[0].passed
+
+
+def test_view_exposes_who_cannot_claim():
+    g = opener_game([JUNK, ["4S", "6S", "9H"], ["3C", "8D", "JD"]], ["3C", "4D", "5S"])
+    g.draw_stock("p0"); g.return_card("p0")
+    assert g.view_for("p1")["claim_blocked"] == ["p0"]
+    g.draw_discard("p1"); g.return_card("p1")
+    assert g.view_for("p2")["claim_blocked"] == ["p0", "p1"]

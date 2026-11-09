@@ -130,7 +130,7 @@ def choose_draw(g: Game, p: Player) -> str:
 
 def wants_claim(g: Game, p: Player) -> bool:
     """¿Vale la pena agarrar fuera de turno la carta que acaba de caer al descarte? Solo si forma juego al instante."""
-    if p.passed or p.left or not g.discard or p.id == g.last_discarder or should_give_up(g):
+    if p.passed or p.left or not g.discard or p.id in g.claim_blocked or should_give_up(g):
         return False
     top = g.discard[-1]
     if not g.rules.must_meld_draw:

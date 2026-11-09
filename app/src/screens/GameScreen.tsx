@@ -123,7 +123,7 @@ export function GameScreen() {
   const windowOpen = game.window_open && !over;
   const secsLeft = deadline.current ? Math.max(0, Math.ceil((deadline.current - now) / 1000)) : 0;
   const winFrac = deadline.current && rules.window_secs ? Math.max(0, Math.min(1, (deadline.current - now) / (rules.window_secs * 1000))) : 0;
-  const canClaim = windowOpen && !iPassed && game.phase === 'draw' && mine.id !== game.last_discarder; // agarrar el descarte fuera de turno
+  const canClaim = windowOpen && !iPassed && game.phase === 'draw' && !game.claim_blocked.includes(mine.id); // agarrar el descarte fuera de turno (no quien ya la soltó o rechazó)
   const canTakeDiscard = canClaim || (isMyTurn && game.phase === 'draw' && !windowOpen && !iPassed);
   const canDrawStock = isMyTurn && game.phase === 'draw' && !windowOpen && !iPassed;
   const coloring = game.phase === 'color' && !over;
@@ -131,7 +131,7 @@ export function GameScreen() {
     ? (mine.gave ? 'Diste tu cambio. Esperando a los demás…' : `Dar cambio: elige 1 carta para ${name(game.swap_to)}, a tu izquierda`)
     : coloring ? (game.color_eligible ? '¡Tu mano es de un solo color! Elige Ganar o Jugarla' : 'Alguien tiene la mano de un solo color y está decidiendo…')
     : iPassed ? 'Pasaste: esperas a ver cómo termina la mano'
-    : windowOpen ? (canClaim ? `Revisa tu mano: toca el descarte si te sirve (${secsLeft}s)` : mine.id === game.last_discarder ? 'Soltaste la carta: los demás pueden agarrarla' : `Esperando (${secsLeft}s)…`)
+    : windowOpen ? (canClaim ? `Revisa tu mano: toca el descarte si te sirve (${secsLeft}s)` : game.claim_blocked.includes(mine.id) ? 'Soltaste o rechazaste esa carta: los demás pueden agarrarla' : `Esperando (${secsLeft}s)…`)
     : !isMyTurn ? `Turno de ${name(game.turn)}…`
     : game.phase === 'draw' ? (game.cycles_left === 2 ? 'Abres la mano: tienes dos robos del mazo' : rules.must_meld_draw ? 'Roba del mazo (decides si te sirve) o del descarte (si o si bajas un juego con esa carta)' : 'Roba del mazo o del descarte')
     : game.phase === 'decide' ? 'Sacaste del mazo: ¿te sirve?'
