@@ -3,7 +3,7 @@
 1. La app abre  GET /auth/{provider}/start?redirect=<url de la app>  (navegador / pestaña del sistema).
 2. El proveedor devuelve al usuario a  /auth/{provider}/callback  con un `code`.
 3. El servidor canjea el code con su client secret, lee el perfil, crea o encuentra al usuario
-   (solo si su correo está en la lista de amigos) y redirige a la app con un código de un solo uso.
+   (con registro cerrado, solo si su correo está en la lista de amigos) y redirige a la app con un código de un solo uso.
 4. La app canjea ese código en  POST /auth/exchange  por sus tokens.
 
 Así el client secret nunca sale del servidor y el mismo flujo vale para web, Android y escritorio.
@@ -134,7 +134,7 @@ def _resolve_user(db: Session, provider: str, prof: dict) -> User:
     email = prof['email']
     if not email or not prof['verified']:
         raise PermissionError('sin_correo')
-    if db.scalar(select(AllowedEmail.id).where(AllowedEmail.email == email)) is None:
+    if not Settings().OPEN_REGISTRATION and db.scalar(select(AllowedEmail.id).where(AllowedEmail.email == email)) is None:
         raise PermissionError('no_autorizado')
     user = db.scalar(select(User).where(User.email == email))  # cuenta ya creada con ese correo
     if user is None:

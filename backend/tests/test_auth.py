@@ -17,7 +17,7 @@ TEST_ENV = {
 
 # Import app.db with SQLite even if the developer's .env points to MariaDB.
 with patch.dict(os.environ, TEST_ENV):
-    from app.auth import decode_access_token, hash_refresh, login_limiter
+    from app.auth import decode_access_token, hash_refresh, login_limiter, register_limiter
     from app.db import Base, get_db
     from app.auth import password_hasher
     from app.models import RefreshToken, User, utcnow
@@ -41,12 +41,12 @@ def client(monkeypatch):
             yield db
 
     app.dependency_overrides[get_db] = override_db
-    login_limiter.failures.clear()
+    login_limiter.failures.clear(); register_limiter.failures.clear()
     with TestClient(app) as test_client:
         test_client.sessions = sessions
         yield test_client
     engine.dispose()
-    login_limiter.failures.clear()
+    login_limiter.failures.clear(); register_limiter.failures.clear()
 
 
 def register(client, username='amigo'):
@@ -127,6 +127,50 @@ def test_admin_requires_token_and_manages_allowlist(client):
     assert client.get('/admin/allowed-emails', headers=h).json() == []
 
 
-def test_registration_by_password_is_gone(client):
-    assert client.post('/auth/register', json={}).status_code in (404, 405)
-    assert client.post('/admin/invites', headers={'X-Admin-Token': os.environ['ADMIN_TOKEN']}).status_code in (404, 405)
+def signup(client, **overrides):
+    body = {'username': 'Nuevo_Amigo', 'display_name': '  Nuevo   Amigo ', 'password': 'una-clave-larga', **overrides}
+    return client.post('/auth/register', json=body)
+
+
+def test_open_registration_creates_account_and_logs_in(client):
+    r = signup(client)
+    assert r.status_code == 201
+    tokens = r.json()
+    me = client.get('/auth/me', headers={'Authorization': 'Bearer ' + tokens['access_token']}).json()
+    assert me['username'] == 'nuevo_amigo' and me['display_name'] == 'Nuevo Amigo'  # usuario en minúsculas, nombre normalizado
+    with client.sessions() as db:
+        u = db.scalar(select(User))
+        assert u.email is None and u.password_hash.startswith('$argon2id$')  # sin correo: nada que suplantar
+    assert login(client, username='nuevo_amigo', password='una-clave-larga').status_code == 200
+    assert 'password' not in str(tokens)
+
+
+def test_registration_validation_and_duplicates(client):
+    assert signup(client).status_code == 201
+    assert signup(client, username='NUEVO_AMIGO').status_code == 409  # mismo usuario, otra capitalización
+    assert signup(client, username='ab').status_code == 422  # muy corto
+    assert signup(client, username='con espacio').status_code == 422
+    assert signup(client, username='x' * 25).status_code == 422
+    assert signup(client, username='otro', password='corta').status_code == 422
+    assert signup(client, username='otro', password='x' * 129).status_code == 422
+    assert signup(client, username='otro', display_name='   ').status_code == 422
+    assert signup(client, username='otro').status_code == 201
+
+
+def test_registration_is_rate_limited_per_ip(client):
+    for i in range(5):
+        assert signup(client, username=f'amigo{i}').status_code == 201
+    assert signup(client, username='amigo99').status_code == 429
+    assert login(client, username='amigo0', password='una-clave-larga').status_code == 200  # el login sigue funcionando
+
+
+def test_proxy_headers_only_trusted_when_enabled(client, monkeypatch):
+    for i in range(5):
+        signup(client, username=f'amigo{i}')
+    h = {'CF-Connecting-IP': '203.0.113.9'}
+    # sin confiar en el proxy se ignora la cabecera: sigue siendo la misma IP y ya está limitada
+    assert client.post('/auth/register', headers=h, json={'username': 'otro', 'display_name': 'x', 'password': 'una-clave-larga'}).status_code == 429
+    monkeypatch.setenv('TRUST_PROXY_HEADERS', 'true')
+    assert client.post('/auth/register', headers=h, json={'username': 'otro', 'display_name': 'x', 'password': 'una-clave-larga'}).status_code == 201
+    assert client.post('/auth/register', headers={'CF-Connecting-IP': '198.51.100.7, 10.0.0.1'},
+                       json={'username': 'otro2', 'display_name': 'x', 'password': 'una-clave-larga'}).status_code == 201

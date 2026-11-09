@@ -119,7 +119,16 @@ def test_full_login_creates_user_and_exchange(client):
     assert client.post('/auth/exchange', json={'code': out['code']}).status_code == 401
 
 
-def test_not_allowed_email_is_rejected_and_nothing_created(client):
+def test_open_registration_accepts_any_google_account(client):
+    _, q = begin(client)  # OPEN_REGISTRATION=true por defecto: no hace falta estar en ninguna lista
+    out = result(finish(client, 'google', q['state'][0]))
+    assert 'code' in out and 'error' not in out
+    with client.sessions() as db:
+        assert db.scalar(select(User)).email == 'ana@gmail.com'
+
+
+def test_closed_registration_requires_allowlist(client, monkeypatch):
+    monkeypatch.setenv('OPEN_REGISTRATION', 'false')
     _, q = begin(client)
     out = result(finish(client, 'google', q['state'][0]))
     assert out == {'error': 'no_autorizado'}

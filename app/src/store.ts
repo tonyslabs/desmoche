@@ -24,7 +24,7 @@ const AUTH_ERRORS: Record<string, string> = {
 interface S {
   screen: Screen; me: Me | null; up: boolean; error: string | null; authError: string | null;
   room: RoomInfo | null; game: GameView | null;
-  boot(): Promise<void>; login(u: string, p: string): Promise<void>; social(p: Provider): Promise<void>; exchange(code: string): Promise<void>;
+  boot(): Promise<void>; login(u: string, p: string): Promise<void>; register(u: string, n: string, p: string): Promise<void>; social(p: Provider): Promise<void>; exchange(code: string): Promise<void>;
   logout(): Promise<void>; send(m: object): void; go(s: Screen): void; setError(e: string | null): void;
 }
 
@@ -69,6 +69,10 @@ export const useStore = create<S>((set, get) => {
     },
     async login(u, p) {
       const t = await api('/auth/login', { method: 'POST', body: JSON.stringify({ username: u, password: p }) }, false);
+      setTokens(t); await enter();
+    },
+    async register(u, n, p) {
+      const t = await api('/auth/register', { method: 'POST', body: JSON.stringify({ username: u, display_name: n, password: p }) }, false);
       setTokens(t); await enter();
     },
     async exchange(code) {

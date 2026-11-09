@@ -23,3 +23,8 @@ class Settings(BaseSettings):
     PUBLIC_API_URL: str = 'http://localhost:8000'
     # A dónde puede volver la app tras el login (coincidencia exacta)
     APP_REDIRECTS: list[str] = Field(default_factory=lambda: ['http://localhost:8081/', 'desmoche://auth'])
+
+    # Registro abierto a cualquiera (True) o solo correos de la lista de amigos en el login con Google (False).
+    OPEN_REGISTRATION: bool = True
+    # Detrás de Cloudflare/proxy: usar CF-Connecting-IP / X-Forwarded-For para los límites por IP.
+    TRUST_PROXY_HEADERS: bool = False

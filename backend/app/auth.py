@@ -71,8 +71,21 @@ def issue_tokens(db: Session, user: User) -> dict:
             'expires_in': settings.ACCESS_TTL_MIN * 60}
 
 
+def client_ip(request) -> str:
+    """IP del cliente; detrás de Cloudflare solo se confía en las cabeceras si TRUST_PROXY_HEADERS está activo."""
+    if Settings().TRUST_PROXY_HEADERS:
+        for header in ('cf-connecting-ip', 'x-forwarded-for'):
+            value = request.headers.get(header)
+            if value:
+                return value.split(',')[0].strip()
+    return request.client.host if request.client else 'unknown'
+
+
 class LoginLimiter:
-    def __init__(self):
+    """Ventana deslizante en memoria: `limit` eventos por `window` segundos y clave."""
+
+    def __init__(self, limit: int = 5, window: int = 300):
+        self.limit, self.window = limit, window
         self.failures = {}
         self.lock = Lock()
 
@@ -81,12 +94,12 @@ class LoginLimiter:
         with self.lock:
             for old_key in list(self.failures):
                 stamps = self.failures[old_key]
-                while stamps and stamps[0] <= now - 300:
+                while stamps and stamps[0] <= now - self.window:
                     stamps.popleft()
                 if not stamps:
                     del self.failures[old_key]
-            if len(self.failures.get(key, ())) >= 5:
-                raise HTTPException(429, 'Demasiados intentos', headers={'Retry-After': '300'})
+            if len(self.failures.get(key, ())) >= self.limit:
+                raise HTTPException(429, 'Demasiados intentos', headers={'Retry-After': str(self.window)})
 
     def fail(self, key):
         with self.lock:
@@ -98,3 +111,4 @@ class LoginLimiter:
 
 
 login_limiter = LoginLimiter()
+register_limiter = LoginLimiter(limit=5, window=3600)  # 5 cuentas nuevas por hora y por IP
