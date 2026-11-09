@@ -22,7 +22,7 @@ services:
       - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/security.conf:/etc/nginx/snippets/security.conf:ro
     ports:
-      - "${TAILNET_IP:-127.0.0.1}:8095:80"     # tailnet para probar antes de abrir el túnel
+      - "${TAILNET_IP:-127.0.0.1}:8098:80"     # tailnet para probar antes de abrir el túnel (8095 lo usa otro proceso del host)
     networks: [core]
 
 networks:
