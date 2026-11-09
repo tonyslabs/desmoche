@@ -4,7 +4,7 @@ from app.engine.game import Game, Rules
 
 
 def game(**kw):
-    g = Game.new(["a", "b"], Rules(dar_cambio=False, **kw), seed=1)
+    g = Game.new(["a", "b"], Rules(first_draws_twice=False, dar_cambio=False, **kw), seed=1)
     g.stock, g.discard = cards("3C", "4C", "5C"), cards("2S")
     return g
 

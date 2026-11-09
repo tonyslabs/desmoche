@@ -31,7 +31,7 @@ def test_runs():
 
 
 def mk(hands, top="2S", stock=("3C", "4C", "5C"), rules=None):
-    g = Game.new(["a", "b"], rules or Rules(dar_cambio=False), seed=1)
+    g = Game.new(["a", "b"], rules or Rules(first_draws_twice=False, dar_cambio=False), seed=1)
     for p, h in zip(g.players, hands):
         p.hand = cards(*h)
     g.stock = cards(*stock)
@@ -108,7 +108,7 @@ def test_extend_other():
 
 
 def test_view_hides_other_hands():
-    g = Game.new(["a", "b"], Rules(dar_cambio=False), seed=3)
+    g = Game.new(["a", "b"], Rules(first_draws_twice=False, dar_cambio=False), seed=3)
     v = g.view_for("a")
     assert v["players"][0]["hand"] is not None and v["players"][1]["hand"] is None
     assert v["players"][1]["hand_count"] == 9
@@ -125,7 +125,7 @@ def test_full_random_games_stay_consistent():
     import random
 
     for seed in range(200):
-        g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), seed=seed)
+        g = Game.new(["a", "b", "c"], Rules(first_draws_twice=False, dar_cambio=False), seed=seed)
         rng = random.Random(seed)
         for _ in range(300):
             if g.phase == "over":
@@ -139,7 +139,7 @@ def test_full_random_games_stay_consistent():
 
 # ---------- Pasar ----------
 def mk3(top="2S"):
-    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), seed=1)
+    g = Game.new(["a", "b", "c"], Rules(first_draws_twice=False, dar_cambio=False), seed=1)
     for p in g.players:
         p.hand = cards("KS", "QD", "2H")
     g.stock = cards("3C", "4C", "5C", "6C", "7C")
@@ -248,10 +248,37 @@ def test_dar_cambio_validations_and_two_players():
 
 
 def test_dar_cambio_can_be_disabled():
-    assert Game.new(["a", "b"], Rules(dar_cambio=False)).phase == "draw"
+    assert Game.new(["a", "b"], Rules(first_draws_twice=False, dar_cambio=False)).phase == "draw"
 
 
 def test_cannot_pass_during_swap():
     g = Game.new(["a", "b"], seed=2)
     with pytest.raises(RuleError):
         g.pass_turn("a")
+
+
+# ---------- quien abre la mano ----------
+def test_first_player_is_next_after_shuffler_and_draws_twice():
+    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), first=2)  # c abre
+    assert g.current.id == "c" and g.phase == "draw" and g.draws_left == 2
+    g.stock = cards("3C", "4C", "5C", "6C")
+    g.draw_stock("c")
+    assert g.phase == "draw" and g.draws_left == 1 and len(g.players[2].hand) == 10  # aún le toca otra
+    with pytest.raises(RuleError, match="ya robaste"):
+        g.pass_turn("c")  # no puede pasar a mitad de sus robos
+    g.draw_discard("c")  # la segunda puede ser del descarte
+    assert g.phase == "play" and len(g.players[2].hand) == 11
+    g.discard_card("c", g.players[2].hand[0])
+    assert g.current.id == "a" and g.draws_left == 1  # el siguiente roba una sola
+
+
+def test_first_draws_twice_can_be_disabled_and_first_wraps():
+    g = Game.new(["a", "b"], Rules(dar_cambio=False, first_draws_twice=False), first=5)
+    assert g.current.id == "b" and g.draws_left == 1
+
+
+def test_first_turn_after_dar_cambio():
+    g = Game.new(["a", "b", "c"], Rules(), seed=3, first=1)
+    for p in list(g.players):
+        g.give_change(p.id, p.hand[0])
+    assert g.phase == "draw" and g.current.id == "b" and g.draws_left == 2

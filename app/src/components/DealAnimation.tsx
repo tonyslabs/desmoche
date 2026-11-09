@@ -8,10 +8,10 @@ const ND = Platform.OS !== 'web'; // driver nativo salvo en web
 const SHUFFLE_CARDS = 12;
 const SCALE = 0.85;
 
-interface Props { names: string[]; meIndex: number; perPlayer: number; onDone: () => void }
+interface Props { names: string[]; meIndex: number; perPlayer: number; skipShuffle?: boolean; onDone: () => void }
 
 /** Barajado (corte + riffle x2) y reparto carta a carta hacia cada jugador. Se salta tocando. */
-export function DealAnimation({ names, meIndex, perPlayer, onDone }: Props) {
+export function DealAnimation({ names, meIndex, perPlayer, skipShuffle, onDone }: Props) {
   const { width, height } = useWindowDimensions();
   const n = names.length;
   const done = useRef(false);
@@ -83,7 +83,7 @@ export function DealAnimation({ names, meIndex, perPlayer, onDone }: Props) {
 
     const anim = Animated.sequence([
       Animated.delay(250),
-      riffle(1), Animated.delay(120), riffle(1.25), Animated.delay(150),
+      ...(skipShuffle ? [] : [riffle(1), Animated.delay(120), riffle(1.25), Animated.delay(150)]),
       Animated.timing(titleOp, { toValue: 0, duration: 120, useNativeDriver: ND }),
       deal,
       Animated.delay(150),
@@ -132,7 +132,7 @@ export function DealAnimation({ names, meIndex, perPlayer, onDone }: Props) {
           );
         })}
         <Animated.View style={{ position: 'absolute', bottom: 40, left: 0, right: 0, alignItems: 'center', opacity: titleOp }}>
-          <Text style={{ fontFamily: fonts.monoBold, color: colors.mustard, fontSize: 14, letterSpacing: 2 }}>BARAJANDO…</Text>
+          <Text style={{ fontFamily: fonts.monoBold, color: colors.mustard, fontSize: 14, letterSpacing: 2 }}>{skipShuffle ? 'REPARTIENDO…' : 'BARAJANDO…'}</Text>
         </Animated.View>
         <View style={{ position: 'absolute', top: 16, right: 16 }}>
           <Text style={{ fontFamily: fonts.mono, color: colors.chalk, fontSize: 11, opacity: 0.6 }}>toca para saltar</Text>

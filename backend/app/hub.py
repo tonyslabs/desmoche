@@ -52,6 +52,9 @@ class Room:
     bots: list[str] = field(default_factory=list)  # ids de los jugadores CPU
     round: int = 0  # cuántas manos se han repartido en esta sala (dispara la animación)
     bot_task: "asyncio.Task | None" = None
+    # Ceremonia previa: None | {"phase": "vote"|"tie"|"shuffle", "votes": {uid: cand}, "tied": [ids], "shuffler": uid|None, "shuffles": int}
+    pre: dict | None = None
+    last_shuffler: str | None = None  # quien barajó la mano anterior (rota en las revanchas)
 
 
 # hook de persistencia: (room, user_id, action, payload) / (room, winner_id)
@@ -157,7 +160,7 @@ class Hub:
                 raise ProtocolError("ya estás en otra sala")
             if room.bots:
                 raise ProtocolError("esa sala es contra la CPU")
-            if room.game or len(room.members) >= 4:
+            if room.game or room.pre or len(room.members) >= 4:
                 raise ProtocolError("la sala está llena o ya empezó")
             room.members[uid] = conn.name
             self.user_room[uid] = code
@@ -172,15 +175,25 @@ class Hub:
             if t == "start":
                 if uid != room.host:
                     raise ProtocolError("solo el anfitrión inicia")
-                if room.game and room.game.phase != "over":
+                if room.pre or (room.game and room.game.phase != "over"):
                     raise ProtocolError("la partida ya empezó")
                 if len(room.members) < 2:
                     raise ProtocolError("se necesitan al menos 2 jugadores")
-                room.game = Game.new(list(room.members), room.rules)
-                room.seq, room.round = 0, room.round + 1
-                if self.on_start:
-                    self.on_start(room)
+                if room.rules.shuffle_ceremony:
+                    room.game = None
+                    members = list(room.members)
+                    if room.last_shuffler in members:  # revancha: baraja el siguiente, sin votar otra vez
+                        nxt = members[(members.index(room.last_shuffler) + 1) % len(members)]
+                        room.pre = {"phase": "shuffle", "votes": {}, "tied": [], "shuffler": nxt, "shuffles": 0}
+                    else:
+                        room.pre = {"phase": "vote", "votes": {}, "tied": [], "shuffler": None, "shuffles": 0}
+                    await self._broadcast(room)
+                    return await self._kick_bots(room)
+                self._deal(room, shuffler=None)
                 await self._broadcast(room)
+                return await self._kick_bots(room)
+            if t in ("vote", "decide", "shuffle", "deal", "cancel"):
+                await self._pre_action(room, uid, t, msg)
                 return await self._kick_bots(room)
             await self._game_action(room, uid, t, msg)
         await self._kick_bots(room)
@@ -234,8 +247,68 @@ class Hub:
             self.on_finish(room)
         await self._broadcast(room)
 
+    # ---------- ceremonia previa: quién baraja ----------
+    def _deal(self, room: Room, shuffler: str | None) -> None:
+        """Crea la mano. Abre quien está a contra reloj (siguiente) del que barajó."""
+        members = list(room.members)
+        first = (members.index(shuffler) + 1) % len(members) if shuffler in members else 0
+        room.game = Game.new(members, room.rules, first=first)
+        room.pre, room.last_shuffler = None, shuffler
+        room.seq, room.round = 0, room.round + 1
+        if self.on_start:
+            self.on_start(room)
+
+    async def _pre_action(self, room: Room, uid: str, t: str, msg: dict) -> None:
+        pre = room.pre
+        if t == "cancel":
+            if uid != room.host:
+                raise ProtocolError("solo el anfitrión cancela")
+            if not pre:
+                raise ProtocolError("no hay nada que cancelar")
+            room.pre = None
+            return await self._broadcast(room)
+        if not pre:
+            raise ProtocolError("todavía no es momento de eso")
+        humans = [u for u in room.members if u not in room.bots]
+        if t == "vote":
+            if pre["phase"] != "vote":
+                raise ProtocolError("la votación ya cerró")
+            cand = msg.get("candidate")
+            if cand not in room.members:
+                raise ProtocolError("ese jugador no está en la sala")
+            pre["votes"][uid] = cand  # puede cambiar su voto hasta que todos hayan votado
+            if all(h in pre["votes"] for h in humans):
+                counts: dict[str, int] = {}
+                for c in pre["votes"].values():
+                    counts[c] = counts.get(c, 0) + 1
+                top = max(counts.values())
+                tied = [m for m in room.members if counts.get(m) == top]
+                if len(tied) == 1:
+                    pre.update(phase="shuffle", shuffler=tied[0])
+                else:
+                    pre.update(phase="tie", tied=tied)  # el anfitrión tiene la última palabra
+        elif t == "decide":
+            if pre["phase"] != "tie":
+                raise ProtocolError("no hay empate")
+            if uid != room.host:
+                raise ProtocolError("solo el anfitrión desempata")
+            if msg.get("candidate") not in pre["tied"]:
+                raise ProtocolError("elige a uno de los empatados")
+            pre.update(phase="shuffle", shuffler=msg["candidate"])
+        elif t == "shuffle":
+            if pre["phase"] != "shuffle" or uid != pre["shuffler"]:
+                raise ProtocolError("solo quien baraja puede barajar")
+            pre["shuffles"] += 1  # ilusión: no cambia nada del mazo, solo se muestra a todos
+        elif t == "deal":
+            if pre["phase"] != "shuffle" or uid != pre["shuffler"]:
+                raise ProtocolError("solo quien baraja puede repartir")
+            if pre["shuffles"] < 1:
+                raise ProtocolError("primero baraja")
+            self._deal(room, shuffler=pre["shuffler"])
+        await self._broadcast(room)
+
     async def _leave(self, room: Room, uid: str) -> None:
-        if room.game and room.game.phase != "over":
+        if room.pre or (room.game and room.game.phase != "over"):
             raise ProtocolError("no puedes salir en plena partida (desconéctate y vuelve)")
         room.members.pop(uid, None)
         self.user_room.pop(uid, None)
@@ -252,6 +325,8 @@ class Hub:
 
     # ---------- CPU ----------
     def _bots_pending(self, room: Room) -> bool:
+        if room.pre:
+            return room.pre["phase"] == "shuffle" and room.pre["shuffler"] in room.bots
         g = room.game
         if not room.bots or not g or g.phase == "over":
             return False
@@ -280,6 +355,11 @@ class Hub:
                     await self._bot_fallback(room)
 
     async def _bot_step(self, room: Room) -> None:
+        if room.pre:  # la CPU baraja un par de veces y reparte
+            pre = room.pre
+            if pre["shuffles"] < 2:
+                return await self._pre_action(room, pre["shuffler"], "shuffle", {})
+            return await self._pre_action(room, pre["shuffler"], "deal", {})
         g = room.game
         assert g is not None
         if g.phase == "swap":
@@ -298,7 +378,7 @@ class Hub:
     async def _bot_fallback(self, room: Room) -> None:
         """Si una jugada de la CPU falla (p. ej. mazo vacío), pasa o descarta para no trabar la mesa."""
         g = room.game
-        if g is None or g.phase == "over":
+        if room.pre or g is None or g.phase == "over":
             return
         try:
             if g.phase == "draw":
@@ -316,6 +396,14 @@ class Hub:
             "rules": room.rules.to_dict(),
             "started": room.game is not None,
             "round": room.round,
+            "pre": None if not room.pre else {
+                "phase": room.pre["phase"],
+                "voted": list(room.pre["votes"]),
+                "votes": room.pre["votes"],
+                "tied": room.pre["tied"],
+                "shuffler": room.pre["shuffler"],
+                "shuffles": room.pre["shuffles"],
+            },
             "fresh": room.game is not None and room.seq == 0,  # recién repartida, sin jugadas
             "members": [
                 {"id": u, "name": n, "connected": u in room.bots or u in self.conns, "bot": u in room.bots}

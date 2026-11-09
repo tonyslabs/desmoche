@@ -4,6 +4,8 @@ import { Btn, Chip, ErrorBar, Mono } from '../components/ui';
 import { PlayingCard } from '../components/PlayingCard';
 import { DealAnimation } from '../components/DealAnimation';
 import { Halftone } from '../components/Halftone';
+import { RoundTable } from '../components/RoundTable';
+import { PreGame } from './PreGame';
 import { isMeld, parseCard, sortHand } from '../rules';
 import { useStore } from '../store';
 import { colors, fonts, space } from '../theme';
@@ -54,10 +56,13 @@ export function GameScreen() {
     return { rest, arrangeNew: [...rest, sel], okNew };
   }, [game, mine, sel, rules]);
 
+  if (!game && room?.pre) return <PreGame />;
   if (!game || !mine || !rules || !plan) return null;
   const small = width < 520;
   const cs = small ? 0.62 : 0.8;
   const myIndex = game.players.findIndex(p => p.id === mine.id);
+  // rivales en el orden en que juegan después de mí (a contra reloj)
+  const rivalsInTurnOrder = game.players.map((_, k) => game.players[(myIndex + 1 + k) % game.players.length]).filter(p => p.id !== mine.id);
 
   // ---- ordenar la mano ----
   const sortBySuit = () => setOrder(sortHand(order.map(parseCard)).map(c => c.id));
@@ -94,42 +99,40 @@ export function GameScreen() {
     ? (mine.gave ? 'Diste tu cambio. Esperando a los demás…' : `Dar cambio: elige 1 carta para ${name(game.swap_to)}, a tu izquierda`)
     : iPassed ? 'Pasaste: esperas a ver cómo termina la mano'
     : !isMyTurn ? `Turno de ${name(game.turn)}…`
-    : game.phase === 'draw' ? 'Roba del mazo o del descarte' : 'Baja juegos, desmocha o descarta para terminar';
+    : game.phase === 'draw' ? (game.draws_left === 2 ? 'Abres la mano: robas dos cartas, del mazo o del descarte' : mine.hand_count > rules.hand_size ? 'Roba tu segunda carta' : 'Roba del mazo o del descarte') : 'Baja juegos, desmocha o descarta para terminar';
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.felt }}>
       <Halftone color="#134A37" />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.m, paddingBottom: 8 }}>
-        {/* rivales */}
-        {game.players.filter(p => p.id !== mine.id).map(p => (
-          <View key={p.id} style={{ marginBottom: space.m, opacity: p.passed ? 0.45 : game.turn === p.id || swapping ? 1 : 0.75 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 6, flexWrap: 'wrap' }}>
-              <Text style={{ fontFamily: fonts.displayMid, fontSize: 20, color: game.turn === p.id && !swapping ? colors.mustard : colors.paper }}>{name(p.id)}</Text>
-              <Mono color={colors.chalk}>{p.hand_count} en mano · {p.melds.reduce((a, m) => a + m.length, 0)} abajo</Mono>
-              {p.passed && <Mono color={colors.cherry}>PASÓ</Mono>}
-              {swapping && <Mono color={p.gave ? colors.mustard : colors.mute}>{p.gave ? 'dio cambio ✓' : 'falta dar cambio'}</Mono>}
+        {/* mesa redonda: rivales sentados alrededor (cartas boca abajo), mazo y descarte al centro */}
+        <RoundTable
+          meName={me?.display_name ?? ''}
+          meActive={isMyTurn && !swapping && !over}
+          seats={rivalsInTurnOrder.slice().reverse().map(p => ({
+            id: p.id,
+            name: name(p.id),
+            handCount: p.hand_count,
+            passed: p.passed,
+            active: game.turn === p.id && !swapping && !over,
+            melds: p.melds,
+            note: swapping ? (p.gave ? 'dio cambio ✓' : 'falta dar cambio') : undefined,
+            onMeldPress: rules.extend_others && isMyTurn && game.phase === 'play' ? (i: number, m: string[]) => extendOther(p.id, i, m) : undefined,
+          }))}
+          center={
+            <View style={{ flexDirection: 'row', gap: 18, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ alignItems: 'center' }}>
+                <PlayingCard id={null} faceDown scale={cs} onPress={isMyTurn && game.phase === 'draw' ? () => draw('stock') : undefined} dim={!(isMyTurn && game.phase === 'draw')} />
+                <Mono color={colors.mustard} size={11}>mazo {game.stock}</Mono>
+              </View>
+              <View style={{ alignItems: 'center' }}>
+                {game.discard_top ? <PlayingCard id={game.discard_top} scale={cs} onPress={isMyTurn && game.phase === 'draw' ? () => draw('discard') : undefined} /> : <View style={{ width: 64 * cs, height: 92 * cs }} />}
+                <Mono color={colors.mustard} size={11}>descarte</Mono>
+              </View>
             </View>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {p.melds.map((m, i) => (
-                <View key={i} style={{ flexDirection: 'row' }}>
-                  {m.map((c, k) => <View key={c} style={{ marginLeft: k ? -26 * cs : 0 }}><PlayingCard id={c} scale={cs * 0.8} onPress={rules.extend_others && isMyTurn && game.phase === 'play' ? () => extendOther(p.id, i, m) : undefined} /></View>)}
-                </View>
-              ))}
-            </View>
-          </View>
-        ))}
-
-        {/* mazo y descarte */}
-        <View style={{ flexDirection: 'row', gap: 16, alignItems: 'center', marginVertical: space.m, justifyContent: 'center' }}>
-          <View style={{ alignItems: 'center' }}>
-            <PlayingCard id={null} faceDown scale={cs} onPress={isMyTurn && game.phase === 'draw' ? () => draw('stock') : undefined} dim={!(isMyTurn && game.phase === 'draw')} />
-            <Mono color={colors.mustard}>mazo {game.stock}</Mono>
-          </View>
-          <View style={{ alignItems: 'center' }}>
-            {game.discard_top ? <PlayingCard id={game.discard_top} scale={cs} onPress={isMyTurn && game.phase === 'draw' ? () => draw('discard') : undefined} /> : <View style={{ width: 64 * cs, height: 92 * cs }} />}
-            <Mono color={colors.mustard}>descarte</Mono>
-          </View>
-        </View>
+          }
+        />
+        <View style={{ height: space.m }} />
 
         <Mono color={colors.paper}>{hint}</Mono>
         <View style={{ height: space.s }} />
@@ -219,7 +222,7 @@ export function GameScreen() {
       )}
 
       {showDeal && (
-        <DealAnimation names={game.players.map(p => name(p.id))} meIndex={myIndex} perPlayer={rules.hand_size} onDone={() => setShowDeal(false)} />
+        <DealAnimation names={game.players.map(p => name(p.id))} meIndex={myIndex} perPlayer={rules.hand_size} skipShuffle={rules.shuffle_ceremony} onDone={() => setShowDeal(false)} />
       )}
     </View>
   );

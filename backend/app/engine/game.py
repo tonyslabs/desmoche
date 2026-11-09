@@ -32,6 +32,8 @@ class Rules:
     allow_take_back: bool = False  # devolver cartas bajadas a la mano
     reshuffle_discard: bool = True
     dar_cambio: bool = True  # antes de jugar, cada uno da una carta al de su izquierda
+    first_draws_twice: bool = True  # quien abre la mano roba dos cartas en su primer turno
+    shuffle_ceremony: bool = True  # votación de quién baraja + barajada antes de repartir (la aplica la sala)
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -61,10 +63,13 @@ class Game:
     # Dar Cambio: carta que cada jugador dio (giver -> carta) y las ya recibidas
     given: dict[str, Card] = field(default_factory=dict)
     received: dict[str, Card] = field(default_factory=dict)
+    first: int = 0  # índice de quien abre la mano (a contra reloj del que baraja)
+    draws_left: int = 1  # cartas que le faltan por robar en este turno (2 en el primer turno de la mano)
+    drawn: int = 0  # cartas ya robadas en este turno
 
     # ---------- creación ----------
     @staticmethod
-    def new(player_ids: list[str], rules: Rules | None = None, seed: int | None = None) -> "Game":
+    def new(player_ids: list[str], rules: Rules | None = None, seed: int | None = None, first: int = 0) -> "Game":
         if not 2 <= len(player_ids) <= 4:
             raise RuleError("Desmoche se juega de 2 a 4 jugadores")
         rules = rules or Rules()
@@ -74,8 +79,16 @@ class Game:
         for p in players:
             p.hand = [deck.pop() for _ in range(rules.hand_size)]
         discard = [deck.pop()]
-        return Game(players=players, rules=rules, stock=deck, discard=discard, rng=rng,
-                    phase="swap" if rules.dar_cambio else "draw")
+        g = Game(players=players, rules=rules, stock=deck, discard=discard, rng=rng, first=first % len(players),
+                 phase="swap" if rules.dar_cambio else "draw")
+        if not rules.dar_cambio:
+            g._open_hand()
+        return g
+
+    def _open_hand(self) -> None:
+        """Arranca el juego: abre el jugador a contra reloj del que barajó, que roba dos veces."""
+        self.phase, self.turn, self.drawn = "draw", self.first, 0
+        self.draws_left = 2 if self.rules.first_draws_twice else 1
 
     # ---------- helpers ----------
     @property
@@ -121,7 +134,7 @@ class Game:
             raise RuleError("el mazo está vacío")
         card = self.stock.pop()
         p.hand.append(card)
-        self.phase = "play"
+        self._after_draw()
         return card
 
     def draw_discard(self, pid: str) -> Card:
@@ -130,8 +143,14 @@ class Game:
             raise RuleError("no hay descarte")
         card = self.discard.pop()
         p.hand.append(card)
-        self.phase = "play"
+        self._after_draw()
         return card
+
+    def _after_draw(self) -> None:
+        self.drawn += 1
+        self.draws_left -= 1
+        if self.draws_left <= 0:
+            self.phase = "play"  # si faltan robos se queda en "draw
 
     def arrange(self, pid: str, melds: list[list[Card]]) -> None:
         """Nuevo arreglo completo de tus juegos en mesa (cubre bajar, extender y desmochar)."""
@@ -214,12 +233,14 @@ class Game:
                 self.received[p.id] = card
                 p.hand.append(card)
         if len(self.received) == n:
-            self.phase, self.turn = "draw", 0
+            self._open_hand()
 
     def pass_turn(self, pid: str) -> None:
         """Pasar: solo al inicio de tu turno (antes de robar). Tu mano queda congelada.
         Si todos pasan la mano termina sin ganador y sin consecuencias para nadie."""
         p = self._check_turn(pid, "draw")
+        if self.drawn:
+            raise RuleError("ya robaste: ahora juega o descarta")
         p.passed = True
         self._advance()
 
@@ -230,6 +251,7 @@ class Game:
             idx = (self.turn + step) % n
             if not self.players[idx].passed:
                 self.turn, self.phase = idx, "draw"
+                self.draws_left, self.drawn = 1, 0
                 return
         self.phase, self.winner = "over", None
 
@@ -247,6 +269,7 @@ class Game:
             "phase": self.phase,
             "winner": self.winner,
             "stock": len(self.stock),
+            "draws_left": self.draws_left,
             "discard_top": self.discard[-1].id if self.discard else None,
             "received": self.received[pid].id if pid in self.received else None,
             "swap_to": self.left_of(pid).id,

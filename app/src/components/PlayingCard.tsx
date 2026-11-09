@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable } from 'react-native';
-import Svg, { Path, Rect, Text as SvgText, G } from 'react-native-svg';
+import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { colors, fonts } from '../theme';
 import { parseCard, Suit } from '../rules';
 
@@ -14,33 +14,85 @@ const SUIT_PATH: Record<Suit, string> = {
 const isRed = (s: Suit) => s === 'H' || s === 'D';
 
 export const CARD_W = 64, CARD_H = 92;
-const CUT = 16; // la esquina cortada: el "moche"
+
+// ---------- reverso: baraja clásica azul-violeta (borde de flores, retícula y medallón) ----------
+const BACK_INK = '#483C99';
+const BACK_PAPER = '#F4F0E6';
+const BACK_FIELD = '#F1EEF9';
+const n2 = (v: number) => Math.round(v * 100) / 100;
+
+/** Retícula de rombos escalonados, centrada dentro del marco. */
+function latticePath(): string {
+  const step = 3.3, r = 1.05, pitch = 3.0;
+  let d = '';
+  for (let j = 0; j < 22; j++) {
+    const y = 46 + (j - 10.5) * pitch;
+    const odd = j % 2 === 1;
+    const n = odd ? 10 : 11;
+    for (let i = 0; i < n; i++) {
+      const x = 32 + (i - (n - 1) / 2) * step;
+      d += `M${n2(x)} ${n2(y - r)}L${n2(x + r)} ${n2(y)}L${n2(x)} ${n2(y + r)}L${n2(x - r)} ${n2(y)}Z`;
+    }
+  }
+  return d;
+}
+/** Flores en cruz a lo largo del borde (una por celda). */
+function bandPath(): string {
+  const pts: [number, number][] = [];
+  const x0 = 7, x1 = 57, y0 = 7, y1 = 85;
+  for (let i = 0; i < 8; i++) { const x = x0 + (i * (x1 - x0)) / 7; pts.push([x, y0], [x, y1]); }
+  for (let j = 1; j < 12; j++) { const y = y0 + (j * (y1 - y0)) / 12; pts.push([x0, y], [x1, y]); }
+  let d = '';
+  for (const [x, y] of pts) {
+    d += `M${n2(x - 2.1)} ${n2(y)}L${n2(x + 2.1)} ${n2(y)}M${n2(x)} ${n2(y - 2.1)}L${n2(x)} ${n2(y + 2.1)}`;
+  }
+  return d;
+}
+const LATTICE = latticePath();
+const BAND = bandPath();
+
+function CardBack() {
+  return (
+    <G>
+      <Rect x={1.5} y={1.5} width={61} height={89} rx={6} fill={BACK_PAPER} stroke={colors.ink} strokeWidth={1.5} />
+      <Rect x={4} y={4} width={56} height={84} rx={2.5} fill={BACK_FIELD} stroke={BACK_INK} strokeWidth={0.9} />
+      <Path d={BAND} stroke={BACK_INK} strokeWidth={1.2} strokeLinecap="round" fill="none" />
+      <Rect x={10.5} y={10.5} width={43} height={71} fill="#FFFFFF" stroke={BACK_INK} strokeWidth={1.2} />
+      <Rect x={12} y={12} width={40} height={68} fill="none" stroke={BACK_INK} strokeWidth={0.6} />
+      <Path d={LATTICE} fill={BACK_INK} opacity={0.88} />
+      {/* medallón central */}
+      <Path d="M32 34 L44 46 L32 58 L20 46 Z" fill="#FFFFFF" stroke={BACK_INK} strokeWidth={1.2} />
+      <Path d="M32 37.5 L40.5 46 L32 54.5 L23.5 46 Z" fill="none" stroke={BACK_INK} strokeWidth={0.6} />
+      <Circle cx={29.4} cy={46} r={2.1} fill={BACK_INK} />
+      <Circle cx={34.6} cy={46} r={2.1} fill={BACK_INK} />
+      <Circle cx={32} cy={43.4} r={2.1} fill={BACK_INK} />
+      <Circle cx={32} cy={48.6} r={2.1} fill={BACK_INK} />
+      <Circle cx={32} cy={46} r={1.3} fill="#FFFFFF" />
+    </G>
+  );
+}
 
 interface Props { id: string | null; selected?: boolean; faceDown?: boolean; scale?: number; onPress?: () => void; dim?: boolean }
 
 export function PlayingCard({ id, selected, faceDown, scale = 1, onPress, dim }: Props) {
   const w = CARD_W * scale, h = CARD_H * scale;
-  const body = `M2 2 L${CARD_W - CUT - 2} 2 L${CARD_W - 2} ${CUT + 2} L${CARD_W - 2} ${CARD_H - 2} L2 ${CARD_H - 2} Z`;
   const card = id && !faceDown ? parseCard(id) : null;
   const ink = card && isRed(card.suit) ? colors.cherry : colors.ink;
-  const label = card ? (card.id.slice(0, -1)) : '';
+  const label = card ? card.id.slice(0, -1) : '';
   return (
     <Pressable onPress={onPress} disabled={!onPress} style={{ width: w, height: h, transform: [{ translateY: selected ? -10 * scale : 0 }], opacity: dim ? 0.55 : 1 }}>
       <Svg width={w} height={h} viewBox={`0 0 ${CARD_W} ${CARD_H}`}>
-        <Path d={body} transform="translate(2.5 2.5)" fill={colors.ink} />
-        <Path d={body} fill={faceDown ? colors.cherry : selected ? colors.mustard : colors.paper} stroke={colors.ink} strokeWidth={2} strokeLinejoin="round" />
-        {faceDown && (
-          <G>
-            <Rect x={10} y={20} width={38} height={58} fill="none" stroke={colors.paper} strokeWidth={1.5} />
-            <Path d="M10 20 L48 78 M48 20 L10 78" stroke={colors.paper} strokeWidth={1} opacity={0.6} />
-          </G>
+        <Rect x={3} y={3} width={61} height={89} rx={6} fill={colors.ink} opacity={0.9} />
+        {faceDown ? (
+          <CardBack />
+        ) : (
+          <Rect x={1.5} y={1.5} width={61} height={89} rx={6} fill={selected ? colors.mustard : colors.paper} stroke={colors.ink} strokeWidth={2} />
         )}
         {card && (
           <G>
             <SvgText x={8} y={24} fontSize={card.rank === 10 ? 17 : 20} fontFamily={fonts.monoBold} fontWeight="bold" fill={ink}>{label}</SvgText>
             <G transform="translate(7 30) scale(0.55)"><Path d={SUIT_PATH[card.suit]} fill={ink} /></G>
             <G transform="translate(20 46) scale(1.35)"><Path d={SUIT_PATH[card.suit]} fill={ink} /></G>
-            <Path d={`M${CARD_W - CUT - 2} 2 L${CARD_W - 2} ${CUT + 2}`} stroke={colors.ink} strokeWidth={2} />
           </G>
         )}
       </Svg>
