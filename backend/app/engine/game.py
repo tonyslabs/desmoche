@@ -45,6 +45,7 @@ class Player:
     hand: list[Card] = field(default_factory=list)
     melds: list[list[Card]] = field(default_factory=list)
     passed: bool = False  # se retiró de la mano: no roba ni juega, no gana ni pierde por pasar
+    left: bool = False  # abandonó la mesa en plena partida (sus juegos se quedan, pasa a ser como si hubiera pasado)
 
     def table_count(self) -> int:
         return sum(len(m) for m in self.melds)
@@ -78,7 +79,7 @@ class Game:
         players = [Player(pid) for pid in player_ids]
         for p in players:
             p.hand = [deck.pop() for _ in range(rules.hand_size)]
-        discard = [deck.pop()]
+        discard: list[Card] = []  # la mesa arranca sin descarte: el primero lo saca quien abre la mano
         g = Game(players=players, rules=rules, stock=deck, discard=discard, rng=rng, first=first % len(players),
                  phase="swap" if rules.dar_cambio else "draw")
         if not rules.dar_cambio:
@@ -89,6 +90,9 @@ class Game:
         """Arranca el juego: abre el jugador a contra reloj del que barajó, que roba dos veces."""
         self.phase, self.turn, self.drawn = "draw", self.first, 0
         self.draws_left = 2 if self.rules.first_draws_twice else 1
+        if self.players[self.turn].passed:  # quien debía abrir abandonó durante el cambio
+            self._advance()
+            self.draws_left = 2 if self.rules.first_draws_twice else 1
 
     # ---------- helpers ----------
     @property
@@ -244,6 +248,27 @@ class Game:
         p.passed = True
         self._advance()
 
+    def abandon(self, pid: str) -> None:
+        """Abandonar la mesa en plena partida. Cuenta como pasar (mano congelada, sin ganar ni perder por irse);
+        si otro gana, queda como perdedor igual que los demás. Si era su turno, el juego sigue con el siguiente."""
+        p = self._player(pid)
+        if self.phase == "over":
+            return
+        if p.left:
+            raise RuleError("ya abandonaste la mesa")
+        was_current = self.phase != "swap" and self.current.id == pid
+        if self.phase == "swap" and pid not in self.given and p.hand:
+            card = self.rng.choice(p.hand)  # se da una carta al azar para que el cambio de los demás no se trabe
+            p.hand.remove(card)
+            self.given[pid] = card
+        p.passed = p.left = True
+        if self.phase == "swap":
+            self._settle_swaps()
+        elif was_current:
+            self._advance()
+        if self.phase != "over" and all(x.passed for x in self.players):
+            self.phase, self.winner = "over", None
+
     def _advance(self) -> None:
         """Pasa el turno al siguiente jugador que no haya pasado; si no queda ninguno, fin sin ganador."""
         n = len(self.players)
@@ -270,6 +295,7 @@ class Game:
             "winner": self.winner,
             "stock": len(self.stock),
             "draws_left": self.draws_left,
+            "drawn": self.drawn,
             "discard_top": self.discard[-1].id if self.discard else None,
             "received": self.received[pid].id if pid in self.received else None,
             "swap_to": self.left_of(pid).id,
@@ -279,6 +305,7 @@ class Game:
                     "hand": [c.id for c in p.hand] if p.id == pid else None,
                     "hand_count": len(p.hand),
                     "passed": p.passed,
+                    "left": p.left,
                     "gave": p.id in self.given,
                     # carta en camino hacia ti que aún no puedes levantar
                     "incoming": (p.id not in self.given) and (self.players[(i - 1) % len(self.players)].id in self.given),

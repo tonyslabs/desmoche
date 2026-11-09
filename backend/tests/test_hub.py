@@ -258,14 +258,21 @@ def test_rematch_rotates_shuffler_without_voting_and_cancel():
     run(go())
 
 
-def test_no_joining_or_leaving_during_ceremony():
+def test_no_joining_during_ceremony_but_leaving_resets_votes():
     async def go():
-        hub, (a, b), room = await ceremony_room(2)
+        hub, (a, b, c), room = await ceremony_room(3)
         z = Fake("z"); await hub.connect(z.conn)
         await hub.handle(z.conn, {"t": "join", "code": room.code})
         assert z.last("error")["msg"] == "la sala está llena o ya empezó"
-        await hub.handle(b.conn, {"t": "leave"})
-        assert "no puedes salir" in b.last("error")["msg"]
+        await hub.handle(a.conn, {"t": "vote", "candidate": "c"})
+        await hub.handle(b.conn, {"t": "vote", "candidate": "c"})
+        assert room.pre["phase"] == "vote"  # falta c
+        await hub.handle(c.conn, {"t": "leave"})  # c se va en plena ceremonia: su candidatura y sus votos hacia él se limpian
+        assert "c" not in room.members and room.pre["votes"] == {} and room.pre["phase"] == "vote"
+        await hub.handle(a.conn, {"t": "vote", "candidate": "b"}); await hub.handle(b.conn, {"t": "vote", "candidate": "b"})
+        assert room.pre["phase"] == "shuffle" and room.pre["shuffler"] == "b"
+        await hub.handle(b.conn, {"t": "leave"})  # se va quien iba a barajar y solo queda uno: se cancela la ceremonia
+        assert room.pre is None
     run(go())
 
 
@@ -281,4 +288,47 @@ def test_cpu_shuffles_and_deals_when_it_wins_the_vote():
         await hub.wait_bots(room)
         assert room.pre is None and room.game is not None  # la CPU barajó (2 veces) y repartió
         assert room.game.current.id == "a"  # cpu-2 es el último: abre el primero (a contra reloj)
+    run(go())
+
+
+# ---------- abandonar por WS ----------
+async def playing_room(n=3):
+    hub = Hub(bot_delay=0)
+    fs = [Fake(x) for x in "abcd"[:n]]
+    for f in fs:
+        await hub.connect(f.conn)
+    await hub.handle(fs[0].conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False}})
+    for f in fs[1:]:
+        await hub.handle(f.conn, {"t": "join", "code": fs[0].last()["room"]["code"]})
+    await hub.handle(fs[0].conn, {"t": "start"})
+    return hub, fs, next(iter(hub.rooms.values()))
+
+
+def test_abandon_leaves_room_and_game_continues_for_the_rest():
+    async def go():
+        hub, (a, b, c), room = await playing_room()
+        assert room.game.current.id == "a"
+        await hub.handle(a.conn, {"t": "abandon"})  # el anfitrión se va en su turno
+        assert a.last("left") and "a" not in hub.user_room
+        st = b.last()
+        assert st["game"]["turn"] == "b" and st["game"]["players"][0]["left"] is True
+        assert st["room"]["host"] == "b" and [m["left"] for m in st["room"]["members"]] == [True, False, False]
+        n_a = len(a.msgs)
+        await hub.handle(b.conn, {"t": "draw", "source": "stock"})
+        assert len(a.msgs) == n_a  # a ya no recibe el estado de la mesa
+        # a puede entrar a otra sala
+        await hub.handle(a.conn, {"t": "create"})
+        assert a.last()["room"]["code"] != room.code
+    run(go())
+
+
+def test_everyone_abandons_closes_room_and_rematch_drops_leavers():
+    async def go():
+        hub, (a, b, c), room = await playing_room()
+        await hub.handle(c.conn, {"t": "abandon"})
+        room.game.phase = "over"  # termina la mano
+        await hub.handle(a.conn, {"t": "start"})
+        assert list(room.members) == ["a", "b"] and not room.left and room.game.current.id in ("a", "b")
+        await hub.handle(a.conn, {"t": "abandon"}); await hub.handle(b.conn, {"t": "abandon"})
+        assert room.code not in hub.rooms
     run(go())

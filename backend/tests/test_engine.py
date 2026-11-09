@@ -261,15 +261,24 @@ def test_cannot_pass_during_swap():
 def test_first_player_is_next_after_shuffler_and_draws_twice():
     g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), first=2)  # c abre
     assert g.current.id == "c" and g.phase == "draw" and g.draws_left == 2
+    assert g.discard == []  # la mesa arranca SIN descarte
+    with pytest.raises(RuleError, match="no hay descarte"):
+        g.draw_discard("c")
     g.stock = cards("3C", "4C", "5C", "6C")
     g.draw_stock("c")
     assert g.phase == "draw" and g.draws_left == 1 and len(g.players[2].hand) == 10  # aún le toca otra
     with pytest.raises(RuleError, match="ya robaste"):
         g.pass_turn("c")  # no puede pasar a mitad de sus robos
-    g.draw_discard("c")  # la segunda puede ser del descarte
+    g.draw_stock("c")  # la segunda también del mazo: aún no hay descarte
     assert g.phase == "play" and len(g.players[2].hand) == 11
-    g.discard_card("c", g.players[2].hand[0])
-    assert g.current.id == "a" and g.draws_left == 1  # el siguiente roba una sola
+    first_discard = g.players[2].hand[0]
+    g.discard_card("c", first_discard)  # su descarte es el primero de la mesa
+    assert g.discard == [first_discard] and g.current.id == "a" and g.draws_left == 1  # el siguiente roba una sola
+
+
+def test_table_starts_with_full_stock_and_no_discard():
+    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), seed=1)
+    assert len(g.stock) == 52 - 27 and g.discard == [] and g.view_for("a")["discard_top"] is None
 
 
 def test_first_draws_twice_can_be_disabled_and_first_wraps():
@@ -282,3 +291,52 @@ def test_first_turn_after_dar_cambio():
     for p in list(g.players):
         g.give_change(p.id, p.hand[0])
     assert g.phase == "draw" and g.current.id == "b" and g.draws_left == 2
+
+
+# ---------- abandonar la mesa ----------
+def test_abandon_on_my_turn_passes_turn_and_keeps_melds():
+    g = mk3()
+    g.players[0].melds = [cards("7S", "7H", "7D")]
+    g.abandon("a")  # le tocaba a a
+    p = g.players[0]
+    assert p.left and p.passed and p.melds == [cards("7S", "7H", "7D")]  # sus juegos se quedan en la mesa
+    assert g.current.id == "b" and g.phase == "draw"
+    with pytest.raises(RuleError):
+        g.draw_stock("a")
+    with pytest.raises(RuleError, match="ya abandonaste"):
+        g.abandon("a")
+    assert g.view_for("b")["players"][0]["left"] is True
+
+
+def test_abandon_when_not_my_turn_does_not_change_turn():
+    g = mk3()
+    g.abandon("c")
+    assert g.current.id == "a" and g.players[2].passed
+
+
+def test_everyone_gone_ends_without_winner_and_last_one_can_still_win():
+    g = mk3()
+    g.abandon("a"); g.abandon("b")
+    assert g.phase == "draw" and g.current.id == "c"  # c sigue solo
+    g.abandon("c")
+    assert g.phase == "over" and g.winner is None
+
+
+def test_abandon_during_dar_cambio_does_not_block_the_swap():
+    g = Game.new(["a", "b", "c"], Rules(first_draws_twice=False), seed=4, first=0)
+    g.give_change("b", g.players[1].hand[0])
+    g.abandon("a")  # a se va sin haber dado: se le da una carta al azar para no trabar a nadie
+    assert "a" in g.given and g.phase == "swap"
+    g.give_change("c", g.players[2].hand[0])
+    assert g.phase == "draw" and g.current.id == "b"  # a debía abrir pero se fue: abre el siguiente activo
+    assert all(len(p.hand) == 9 for p in g.players)
+
+
+def test_abandoner_still_counts_as_loser_when_someone_wins():
+    g = mk3()
+    g.players[2].hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
+    g.stock = cards("JH")
+    g.abandon("a"); g.pass_turn("b")
+    g.draw_stock("c")
+    g.arrange("c", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    assert g.winner == "c" and g.players[0].left

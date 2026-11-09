@@ -34,10 +34,14 @@ export function ErrorBar({ msg }: { msg: string | null }) {
   return <View style={s.err}><Text style={{ fontFamily: fonts.monoBold, color: colors.paper, fontSize: 13 }}>✕ {msg}</Text></View>;
 }
 
-export function Chip({ label, on, onPress, small }: { label: string; on: boolean; onPress: () => void; small?: boolean }) {
+export function Chip({ label, on, onPress, small, dark }: { label: string; on: boolean; onPress: () => void; small?: boolean; dark?: boolean }) {
+  // dark = sobre el fieltro: papel/mostaza; claro = sobre papel: tinta
+  const bg = dark ? (on ? colors.mustard : 'rgba(10,8,7,0.35)') : on ? colors.ink : 'transparent';
+  const border = dark ? (on ? colors.ink : colors.paper) : colors.ink;
+  const fg = dark ? (on ? colors.ink : colors.paper) : on ? colors.mustard : colors.ink;
   return (
-    <Pressable onPress={onPress} style={[s.chip, on ? { backgroundColor: colors.ink, borderColor: colors.ink } : { backgroundColor: 'transparent', borderColor: colors.ink }, small && { paddingVertical: 5, paddingHorizontal: 9 }]}>
-      <Text style={[s.chipText, { color: on ? colors.mustard : colors.ink }, small && { fontSize: 11 }]}>{on ? '✓ ' : ''}{label}</Text>
+    <Pressable onPress={onPress} style={[s.chip, { backgroundColor: bg, borderColor: border }, small && { paddingVertical: 5, paddingHorizontal: 9 }]}>
+      <Text style={[s.chipText, { color: fg }, small && { fontSize: 11 }]}>{on ? '✓ ' : ''}{label}</Text>
     </Pressable>
   );
 }

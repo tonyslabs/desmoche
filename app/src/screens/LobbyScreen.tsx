@@ -6,8 +6,6 @@ import { Halftone } from '../components/Halftone';
 import { useStore } from '../store';
 import { colors, fonts, space } from '../theme';
 
-type Ace = 'both' | 'low' | 'high';
-
 export function LobbyScreen() {
   const { me, room, up, error, send, go, logout } = useStore();
   const { width } = useWindowDimensions();
@@ -16,9 +14,8 @@ export function LobbyScreen() {
   const [bots, setBots] = useState(1);
   const [extend, setExtend] = useState(true);
   const [cambio, setCambio] = useState(true);
-  const [ace, setAce] = useState<Ace>('both');
   const isHost = !!(room && me && room.host === String(me.id));
-  const rules = { extend_others: extend, ace, dar_cambio: cambio };
+  const rules = { extend_others: extend, dar_cambio: cambio }; // el as siempre vale bajo y alto
 
   // Sala contra la CPU: al crearla se reparte sola.
   useEffect(() => {
@@ -60,13 +57,6 @@ export function LobbyScreen() {
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                     <Chip label="Dar cambio" on={cambio} onPress={() => setCambio(!cambio)} small />
                     <Chip label="Pegar a ajenos" on={extend} onPress={() => setExtend(!extend)} small />
-                  </View>
-                  <View style={{ height: 8 }} />
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                    <Text style={{ fontFamily: fonts.mono, fontSize: 12, color: colors.ink }}>As:</Text>
-                    <Chip label="Bajo y alto" on={ace === 'both'} onPress={() => setAce('both')} small />
-                    <Chip label="Solo bajo" on={ace === 'low'} onPress={() => setAce('low')} small />
-                    <Chip label="Solo alto" on={ace === 'high'} onPress={() => setAce('high')} small />
                   </View>
                 </Panel>
 
