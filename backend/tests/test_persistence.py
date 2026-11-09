@@ -70,3 +70,21 @@ def test_nobody_wins_is_not_counted(monkeypatch):
     with Session() as s:
         game = s.scalars(select(Game)).one()
         assert game.status == "no_winner" and game.winner_id is None
+
+
+def test_stake_is_stored_and_ranking_counts_points(monkeypatch):
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    dbmod.Base.metadata.create_all(eng)
+    Session = sessionmaker(bind=eng, expire_on_commit=False)
+    with Session() as s:
+        s.add_all([User(id=1, username="a", display_name="Ana", password_hash="x"),
+                   User(id=2, username="b", display_name="Beto", password_hash="x")])
+        s.add_all([Game(code="G1", status="finished", winner_id=1, stake=1), Game(code="G2", status="finished", winner_id=1, stake=4),
+                   Game(code="G3", status="finished", winner_id=2, stake=2), Game(code="G4", status="no_winner", stake=2)])
+        s.flush()
+        for g in s.scalars(select(Game)):
+            s.add_all([GamePlayer(game_id=g.id, user_id=1, seat=0), GamePlayer(game_id=g.id, user_id=2, seat=1)])
+        s.commit()
+        from app.routers.stats import ranking
+        rows = ranking(None, s)
+    assert [(r["name"], r["wins"], r["points"], r["played"]) for r in rows] == [("Ana", 2, 5, 3), ("Beto", 1, 2, 3)]  # el no_winner no cuenta

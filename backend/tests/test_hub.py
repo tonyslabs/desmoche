@@ -384,3 +384,108 @@ def test_cpu_decides_keep_or_return_and_plays_full_games_with_new_rule():
             g = room.game
             assert sum(len(p.hand) + p.table_count() for p in g.players) + len(g.stock) + len(g.discard) == 52
     run(go())
+
+
+# ---------- ¿va doble? ----------
+FLAGS = {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}
+
+
+async def stock_out_room(n=3, bots=0):
+    hub = Hub(bot_delay=0)
+    fs = [Fake(x) for x in "abc"[:n]]
+    for f in fs:
+        await hub.connect(f.conn)
+    await hub.handle(fs[0].conn, {"t": "create", "bots": bots, "rules": FLAGS})
+    for f in fs[1:]:
+        await hub.handle(f.conn, {"t": "join", "code": fs[0].last()["room"]["code"]})
+    await hub.handle(fs[0].conn, {"t": "start"})
+    return hub, fs, next(iter(hub.rooms.values()))
+
+
+async def run_out_the_stock(hub, fs, room):
+    """El mazo queda con una carta: quien tiene el turno la roba, descarta y la mano termina sin ganador."""
+    g = room.game
+    g.stock = cards("5C")
+    who = next(f for f in fs if f.conn.user_id == g.current.id)
+    await hub.handle(who.conn, {"t": "draw", "source": "stock"})
+    await hub.handle(who.conn, {"t": "discard", "card": g.current.hand[0].id})
+    assert g.phase == "over" and g.end_reason == "stock_out"
+
+
+def test_stock_out_asks_if_it_goes_double_and_majority_wins():
+    async def go():
+        hub, (a, b, c), room = await stock_out_room()
+        await run_out_the_stock(hub, (a, b, c), room)
+        d = a.last()["room"]["double"]
+        assert d["phase"] == "vote" and d["result"] is None and sorted(d["voters"]) == ["a", "b", "c"] and a.last()["room"]["stake"] == 1
+        await hub.handle(a.conn, {"t": "start"})
+        assert a.last("error")["msg"] == "primero decidan si la próxima mano va doble"
+        await hub.handle(a.conn, {"t": "double_vote", "value": "si"})
+        assert a.last("error")["msg"] == "value debe ser true o false"
+        await hub.handle(a.conn, {"t": "double_vote", "value": True}); await hub.handle(b.conn, {"t": "double_vote", "value": True})
+        assert room.double["phase"] == "vote"  # falta c
+        await hub.handle(c.conn, {"t": "double_vote", "value": False})
+        info = a.last()["room"]
+        assert info["double"]["phase"] == "done" and info["double"]["result"] is True and info["stake"] == 2  # 2 a 1: va doble
+        await hub.handle(a.conn, {"t": "double_vote", "value": False})
+        assert a.last("error")["msg"] == "la votación ya cerró"
+        await hub.handle(a.conn, {"t": "start"})
+        assert room.game.stake == 2 and a.last()["game"]["stake"] == 2 and room.double is None
+    run(go())
+
+
+def test_double_tie_goes_to_host_and_no_resets_stake():
+    async def go():
+        hub, (a, b), room = await stock_out_room(2)
+        await run_out_the_stock(hub, (a, b), room)
+        await hub.handle(a.conn, {"t": "double_vote", "value": True}); await hub.handle(b.conn, {"t": "double_vote", "value": False})
+        assert room.double["phase"] == "tie" and room.stake == 1
+        await hub.handle(b.conn, {"t": "double_decide", "value": True})
+        assert b.last("error")["msg"] == "solo el anfitrión desempata"
+        await hub.handle(a.conn, {"t": "double_decide", "value": True})
+        assert room.stake == 2 and room.double["result"] is True
+        await hub.handle(a.conn, {"t": "start"})
+        await run_out_the_stock(hub, (a, b), room)  # otra vez sin ganador: vuelve a preguntar
+        await hub.handle(a.conn, {"t": "double_vote", "value": True}); await hub.handle(b.conn, {"t": "double_vote", "value": True})
+        assert room.stake == 4  # doble del doble
+        await hub.handle(a.conn, {"t": "start"})
+        await run_out_the_stock(hub, (a, b), room)
+        await hub.handle(a.conn, {"t": "double_vote", "value": False}); await hub.handle(b.conn, {"t": "double_vote", "value": False})
+        assert room.stake == 1 and room.double["result"] is False  # "no": el valor vuelve a 1
+    run(go())
+
+
+def test_winner_resets_the_stake_and_no_winner_other_than_stock_out_does_not_ask():
+    async def go():
+        hub, (a, b), room = await stock_out_room(2)
+        room.stake = 4
+        g = room.game
+        who = next(f for f in (a, b) if f.conn.user_id == g.current.id)
+        g.current.hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"); g.stock = cards("2C", "JH")
+        await hub.handle(who.conn, {"t": "draw", "source": "stock"})
+        await hub.handle(who.conn, {"t": "arrange", "melds": [["7S", "7H", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
+        assert g.winner == who.conn.user_id and room.stake == 1 and room.double is None
+        # todos pasan: sin ganador pero sin preguntar por el doble
+        await hub.handle(who.conn, {"t": "start"}) if who is a else await hub.handle(a.conn, {"t": "start"})
+        g2 = room.game
+        for _ in range(2):
+            cur = next(f for f in (a, b) if f.conn.user_id == g2.current.id)
+            await hub.handle(cur.conn, {"t": "pass"})
+        assert g2.end_reason == "all_passed" and room.double is None
+    run(go())
+
+
+def test_cpu_rooms_only_humans_vote_and_leaving_voter_unblocks():
+    async def go():
+        hub, (a,), room = await stock_out_room(1, bots=2)
+        await run_out_the_stock(hub, (a,), room)
+        assert room.double["phase"] == "vote" and a.last()["room"]["double"]["voters"] == ["a"]  # las CPU no votan
+        await hub.handle(a.conn, {"t": "double_vote", "value": True})
+        assert room.stake == 2 and room.double["result"] is True  # el humano decide solo
+        hub2, (x, y), room2 = await stock_out_room(2)
+        await run_out_the_stock(hub2, (x, y), room2)
+        await hub2.handle(x.conn, {"t": "double_vote", "value": True})
+        assert room2.double["phase"] == "vote"
+        await hub2.handle(y.conn, {"t": "leave"})  # el que faltaba por votar se va: se resuelve con lo que hay
+        assert room2.double["phase"] == "done" and room2.stake == 2
+    run(go())

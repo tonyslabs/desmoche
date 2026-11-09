@@ -115,7 +115,7 @@ def test_view_hides_other_hands():
 
 
 def test_stock_reshuffle():
-    g = mk([["KD"], ["3S"]], stock=())
+    g = mk([["KD"], ["3S"]], stock=(), rules=Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False, reshuffle_discard=True))
     g.discard = cards("2S", "3S", "4S")
     c = g.draw_stock("a")
     assert g.discard == cards("4S") and c in cards("2S", "3S")
@@ -436,3 +436,40 @@ def test_abandon_while_deciding_clears_pending_and_moves_on():
     g.draw_stock("a")
     g.abandon("a")
     assert g.pending is None and g.current.id == "b" and g.phase == "draw" and g.players[0].left
+
+
+# ---------- se acaba el mazo ----------
+def test_hand_ends_without_winner_when_stock_runs_out():
+    g = mkp(["KS", "QD", "2H"], ["5C"])
+    g.rules.must_meld_draw = False
+    g.draw_stock("a")  # se lleva la última carta del mazo
+    assert g.stock == [] and g.phase == "play"  # su turno se completa con normalidad
+    g.discard_card("a", Card.parse("KS"))
+    assert g.phase == "over" and g.winner is None and g.end_reason == "stock_out"
+    assert g.view_for("a")["end_reason"] == "stock_out"
+    with pytest.raises(RuleError):
+        g.draw_stock("b")
+
+
+def test_last_card_can_still_win_the_hand():
+    g = mkp(["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["JH"])
+    g.draw_stock("a"); g.keep_card("a")
+    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    assert g.winner == "a" and g.end_reason == "win"
+
+
+def test_reshuffle_flag_keeps_the_old_behavior_and_other_end_reasons():
+    g = mkp(["KS", "QD", "2H"], ["5C"])
+    g.rules.must_meld_draw = False; g.rules.reshuffle_discard = True
+    g.draw_stock("a"); g.discard_card("a", Card.parse("KS"))
+    assert g.phase == "draw" and g.end_reason is None  # el descarte se rebaraja y se sigue
+    g2 = mk3()
+    g2.pass_turn("a"); g2.pass_turn("b"); g2.pass_turn("c")
+    assert g2.end_reason == "all_passed"
+    g3 = mk3(); g3.abandon("a"); g3.abandon("b"); g3.abandon("c")
+    assert g3.end_reason == "all_passed" and g3.winner is None
+
+
+def test_stake_travels_with_the_game():
+    g = Game.new(["a", "b"], Rules(dar_cambio=False), stake=4)
+    assert g.stake == 4 and g.view_for("a")["stake"] == 4

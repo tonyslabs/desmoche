@@ -30,7 +30,7 @@ class Rules:
     ace: str = "both"  # low | high | both
     extend_others: bool = True  # pegar cartas a juegos ajenos
     allow_take_back: bool = False  # devolver cartas bajadas a la mano
-    reshuffle_discard: bool = True
+    reshuffle_discard: bool = False  # False: al agotarse el mazo la mano termina sin ganador (y se pregunta si va doble)
     dar_cambio: bool = True  # antes de jugar, cada uno da una carta al de su izquierda
     first_draws_twice: bool = True  # quien abre la mano roba dos cartas en su primer turno
     shuffle_ceremony: bool = True  # votación de quién baraja + barajada antes de repartir (la aplica la sala)
@@ -70,12 +70,14 @@ class Game:
     drawn: int = 0  # cartas ya robadas en este turno
     opening: bool = False  # turno de apertura (doble robo): se roba sin preguntar si sirve
     pending: Card | None = None  # carta levantada que todavía debe bajarse en un juego (o regresarse)
+    stake: int = 1  # valor de esta mano (1, o 2/4/… si "va doble" tras manos sin ganador por mazo agotado)
+    end_reason: str | None = None  # win | stock_out | all_passed
     reshuffles: int = 0  # veces que se rebarajó el descarte
     progress_at: int = 0  # valor de `reshuffles` la última vez que alguien bajó un juego
 
     # ---------- creación ----------
     @staticmethod
-    def new(player_ids: list[str], rules: Rules | None = None, seed: int | None = None, first: int = 0) -> "Game":
+    def new(player_ids: list[str], rules: Rules | None = None, seed: int | None = None, first: int = 0, stake: int = 1) -> "Game":
         if not 2 <= len(player_ids) <= 4:
             raise RuleError("Desmoche se juega de 2 a 4 jugadores")
         rules = rules or Rules()
@@ -86,7 +88,7 @@ class Game:
             p.hand = [deck.pop() for _ in range(rules.hand_size)]
         discard: list[Card] = []  # la mesa arranca sin descarte: el primero lo saca quien abre la mano
         g = Game(players=players, rules=rules, stock=deck, discard=discard, rng=rng, first=first % len(players),
-                 phase="swap" if rules.dar_cambio else "draw")
+                 phase="swap" if rules.dar_cambio else "draw", stake=stake)
         if not rules.dar_cambio:
             g._open_hand()
         return g
@@ -311,7 +313,7 @@ class Game:
         elif was_current:
             self._advance()
         if self.phase != "over" and all(x.passed for x in self.players):
-            self.phase, self.winner = "over", None
+            self.phase, self.winner, self.end_reason = "over", None, "all_passed"
 
     def _advance(self) -> None:
         """Pasa el turno al siguiente jugador que no haya pasado; si no queda ninguno, fin sin ganador."""
@@ -322,13 +324,17 @@ class Game:
                 self.turn, self.phase = idx, "draw"
                 self.draws_left, self.drawn = 1, 0
                 self.opening, self.pending = False, None
+                if not self.stock and not self.rules.reshuffle_discard:
+                    # se acabó el mazo y nadie ganó: la mano termina (la sala preguntará si va doble)
+                    self.phase, self.winner, self.end_reason = "over", None, "stock_out"
                 return
-        self.phase, self.winner = "over", None
+        self.phase, self.winner, self.end_reason = "over", None, "all_passed"
 
     def _check_win(self, p: Player) -> None:
         if p.table_count() >= self.rules.win_cards:
             self.phase = "over"
             self.winner = p.id
+            self.end_reason = "win"
 
     # ---------- vista ----------
     def view_for(self, pid: str) -> dict:
@@ -339,6 +345,8 @@ class Game:
             "phase": self.phase,
             "winner": self.winner,
             "stock": len(self.stock),
+            "stake": self.stake,
+            "end_reason": self.end_reason,
             "draws_left": self.draws_left,
             "drawn": self.drawn,
             # la carta que levantaste y aún debes resolver: solo tú la ves marcada

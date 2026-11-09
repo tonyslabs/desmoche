@@ -5,7 +5,7 @@ import { api } from '../net';
 import { useStore } from '../store';
 import { colors, fonts, space } from '../theme';
 
-interface Row { id: number; name: string; wins: number; played: number }
+interface Row { id: number; name: string; wins: number; played: number; points: number }
 
 export function RankingScreen() {
   const { go, room, game } = useStore();
@@ -21,8 +21,8 @@ export function RankingScreen() {
         <View key={r.id} style={{ flexDirection: 'row', alignItems: 'baseline', paddingVertical: 12, borderBottomWidth: 1, borderColor: '#2a2622' }}>
           <Text style={{ fontFamily: fonts.monoBold, fontSize: 22, color: i === 0 ? colors.mustard : colors.mute, width: 40 }}>{i + 1}</Text>
           <Text style={{ fontFamily: fonts.displayMid, fontSize: 24, color: colors.paper, flex: 1 }}>{r.name}</Text>
-          <Text style={{ fontFamily: fonts.monoBold, fontSize: 22, color: colors.cherry }}>{r.wins}</Text>
-          <Mono color={colors.mute}>  / {r.played}</Mono>
+          <Text style={{ fontFamily: fonts.monoBold, fontSize: 22, color: colors.cherry }}>{r.points}</Text>
+          <Mono color={colors.mute}> pts · {r.wins} gan. / {r.played}</Mono>
         </View>
       ))}
       <View style={{ height: space.l }} />

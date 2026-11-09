@@ -157,6 +157,13 @@ export function GameScreen() {
     <View style={{ flex: 1, backgroundColor: colors.felt }}>
       <Halftone color="#134A37" />
 
+      {/* valor de la mano cuando va doble */}
+      {game.stake > 1 && (
+        <View style={{ position: 'absolute', top: 10, left: 10, zIndex: 30, backgroundColor: colors.mustard, borderWidth: 2, borderColor: colors.ink, borderRadius: 14, paddingHorizontal: 10, paddingVertical: 3 }}>
+          <Text style={{ fontFamily: fonts.monoBold, fontSize: 12, color: colors.ink, letterSpacing: 1 }}>VALE ×{game.stake}</Text>
+        </View>
+      )}
+
       {/* esquina: Pasar y Abandonar la mesa */}
       {!over && (
         <View style={{ position: 'absolute', top: 10, right: 10, zIndex: 30, flexDirection: 'row', gap: 6 }}>
@@ -269,11 +276,52 @@ export function GameScreen() {
 
       {over && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,17,15,0.92)', alignItems: 'center', justifyContent: 'center', padding: space.l, zIndex: 40 }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 48, color: colors.mustard, textAlign: 'center' }}>{game.winner === mine.id ? '¡Desmochaste!' : game.winner ? `Ganó ${name(game.winner)}` : 'Nadie ganó'}</Text>
-          <Mono>{game.winner ? `${rules.win_cards} cartas abajo` : 'Todos pasaron o se fueron · no cuenta para nadie'}</Mono>
+          <Text style={{ fontFamily: fonts.display, fontSize: 48, color: colors.mustard, textAlign: 'center', letterSpacing: -1 }}>
+            {game.winner === mine.id ? '¡Desmochaste!' : game.winner ? `Ganó ${name(game.winner)}` : game.end_reason === 'stock_out' ? 'Se acabó el mazo' : 'Nadie ganó'}
+          </Text>
+          <Mono>{game.winner ? `${rules.win_cards} cartas abajo${game.stake > 1 ? ` · vale ×${game.stake}` : ''}` : game.end_reason === 'stock_out' ? 'Nadie ganó esta mano' : 'Todos pasaron o se fueron · no cuenta para nadie'}</Mono>
           {game.winner && iPassed && <Mono color={colors.mute}>Pasaste en esta mano</Mono>}
+
+          {/* se acabó el mazo y nadie ganó: ¿va doble? */}
+          {game.end_reason === 'stock_out' && room?.double && (() => {
+            const d = room.double!;
+            const myId = mine.id;
+            const isVoter = d.voters.includes(myId);
+            const host = room.host === myId;
+            const yes = Object.values(d.votes).filter(Boolean).length, no = Object.values(d.votes).filter(v => !v).length;
+            return (
+              <View style={{ marginTop: space.l, alignItems: 'center', gap: 10, maxWidth: 380, borderWidth: 2, borderColor: colors.mustard, borderRadius: 8, padding: space.m }}>
+                <Text style={{ fontFamily: fonts.display, fontSize: 26, color: colors.paper, letterSpacing: -0.5 }}>
+                  {d.phase === 'done' ? (d.result ? `¡Va doble!` : 'No va doble') : '¿Va doble?'}
+                </Text>
+                {d.phase === 'vote' && (
+                  <>
+                    <Mono color={colors.chalk} size={12}>La próxima mano valdría ×{room.stake * 2}. Votaron {Object.keys(d.votes).length} de {d.voters.length}{Object.keys(d.votes).length ? ` (${yes} sí · ${no} no)` : ''}.</Mono>
+                    {isVoter ? (
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <Btn label="Sí, va doble" tone={d.votes[myId] === true ? 'cherry' : 'ghost'} onPress={() => send({ t: 'double_vote', value: true })} style={{ paddingVertical: 8, paddingHorizontal: 14 }} />
+                        <Btn label="No" tone={d.votes[myId] === false ? 'mustard' : 'ghost'} onPress={() => send({ t: 'double_vote', value: false })} style={{ paddingVertical: 8, paddingHorizontal: 14 }} />
+                      </View>
+                    ) : <Mono color={colors.mute} size={11}>Solo votan los jugadores que siguen en la mesa.</Mono>}
+                  </>
+                )}
+                {d.phase === 'tie' && (host ? (
+                  <>
+                    <Mono color={colors.chalk} size={12}>Empate ({yes} a {no}). Como anfitrión tienes la última palabra.</Mono>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <Btn label="Sí, va doble" tone="cherry" onPress={() => send({ t: 'double_decide', value: true })} style={{ paddingVertical: 8, paddingHorizontal: 14 }} />
+                      <Btn label="No" tone="mustard" onPress={() => send({ t: 'double_decide', value: false })} style={{ paddingVertical: 8, paddingHorizontal: 14 }} />
+                    </View>
+                  </>
+                ) : <Mono color={colors.chalk} size={12}>Empate ({yes} a {no}). Decide {name(room.host)}…</Mono>)}
+                {d.phase === 'done' && <Mono color={colors.mustard} size={13}>{d.result ? `La próxima mano vale ×${room.stake}.` : 'La próxima mano vale ×1.'}</Mono>}
+              </View>
+            );
+          })()}
+
           <View style={{ height: space.l }} />
-          {room?.host === mine.id && <Btn label="Otra mano" tone="cherry" onPress={() => { setSel([]); send({ t: 'start' }); }} />}
+          {room?.host === mine.id && (!room.double || room.double.phase === 'done') && <Btn label="Otra mano" tone="cherry" onPress={() => { setSel([]); send({ t: 'start' }); }} />}
+          {room?.host === mine.id && room.double && room.double.phase !== 'done' && <Mono color={colors.mute} size={11}>Para repartir otra mano, primero decidan si va doble</Mono>}
           <View style={{ height: space.m }} />
           <Btn label="Salir de la sala" tone="ghost" onPress={() => { send({ t: 'leave' }); }} />
           <View style={{ height: space.m }} />

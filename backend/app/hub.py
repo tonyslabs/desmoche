@@ -55,6 +55,9 @@ class Room:
     # Ceremonia previa: None | {"phase": "vote"|"tie"|"shuffle", "votes": {uid: cand}, "tied": [ids], "shuffler": uid|None, "shuffles": int}
     pre: dict | None = None
     last_shuffler: str | None = None  # quien barajó la mano anterior (rota en las revanchas)
+    stake: int = 1  # valor de la próxima mano (sube a 2, 4… cuando "va doble")
+    # tras una mano que acaba sin ganador por mazo agotado: {"phase": "vote"|"tie"|"done", "votes": {uid: bool}, "result": bool|None}
+    double: dict | None = None
     left: set[str] = field(default_factory=set)  # abandonaron la mesa en plena partida (se quedan en members solo para mostrar su nombre)
 
 
@@ -178,6 +181,9 @@ class Hub:
                     raise ProtocolError("solo el anfitrión inicia")
                 if room.pre or (room.game and room.game.phase != "over"):
                     raise ProtocolError("la partida ya empezó")
+                if room.double and room.double["result"] is None:
+                    raise ProtocolError("primero decidan si la próxima mano va doble")
+                room.double = None
                 for gone in list(room.left):  # quien abandonó no entra a la siguiente mano
                     room.members.pop(gone, None)
                     room.left.discard(gone)
@@ -198,6 +204,8 @@ class Hub:
                 return await self._kick_bots(room)
             if t == "abandon":
                 return await self._abandon(room, uid)
+            if t in ("double_vote", "double_decide"):
+                return await self._double_action(room, uid, t, msg)
             if t in ("vote", "decide", "shuffle", "deal", "cancel"):
                 await self._pre_action(room, uid, t, msg)
                 return await self._kick_bots(room)
@@ -255,8 +263,10 @@ class Hub:
         room.seq += 1
         if self.on_move:
             self.on_move(room, uid, t, payload)
-        if g.phase == "over" and self.on_finish:
-            self.on_finish(room)
+        if g.phase == "over":
+            if self.on_finish:
+                self.on_finish(room)
+            self._after_hand(room)
         await self._broadcast(room)
 
     # ---------- ceremonia previa: quién baraja ----------
@@ -264,7 +274,7 @@ class Hub:
         """Crea la mano. Abre quien está a contra reloj (siguiente) del que barajó."""
         members = list(room.members)
         first = (members.index(shuffler) + 1) % len(members) if shuffler in members else 0
-        room.game = Game.new(members, room.rules, first=first)
+        room.game = Game.new(members, room.rules, first=first, stake=room.stake)
         room.pre, room.last_shuffler = None, shuffler
         room.seq, room.round = 0, room.round + 1
         if self.on_start:
@@ -328,6 +338,65 @@ class Hub:
         else:
             pre.update(phase="tie", tied=tied)  # el anfitrión tiene la última palabra
 
+    # ---------- ¿va doble? ----------
+    def _after_hand(self, room: Room) -> None:
+        """Mano terminada. Con ganador, el valor vuelve a 1. Si se acabó el mazo sin ganador, se pregunta si va doble."""
+        g = room.game
+        if g is None:
+            return
+        if g.winner:
+            room.stake, room.double = 1, None
+        elif g.end_reason == "stock_out":
+            room.double = {"phase": "vote", "votes": {}, "result": None}
+            self._resolve_double(room)  # si no queda ningún votante, no se bloquea la mesa
+
+    def _double_voters(self, room: Room) -> list[str]:
+        return [u for u in room.members if u not in room.bots and u not in room.left]
+
+    def _resolve_double(self, room: Room) -> None:
+        d = room.double
+        if not d or d["phase"] != "vote":
+            return
+        voters = self._double_voters(room)
+        if voters and not all(v in d["votes"] for v in voters):
+            return
+        yes = sum(1 for u in voters if d["votes"].get(u))
+        no = len(voters) - yes
+        if not voters or yes == no:
+            if voters:
+                d["phase"] = "tie"  # empate: el anfitrión tiene la última palabra
+                return
+            return self._set_double(room, False)
+        self._set_double(room, yes > no)
+
+    def _set_double(self, room: Room, value: bool) -> None:
+        d = room.double
+        assert d is not None
+        d["phase"], d["result"] = "done", value
+        room.stake = room.stake * 2 if value else 1
+
+    async def _double_action(self, room: Room, uid: str, t: str, msg: dict) -> None:
+        d = room.double
+        if not d:
+            raise ProtocolError("no hay nada que votar")
+        value = msg.get("value")
+        if not isinstance(value, bool):
+            raise ProtocolError("value debe ser true o false")
+        if t == "double_vote":
+            if d["phase"] != "vote":
+                raise ProtocolError("la votación ya cerró")
+            if uid not in self._double_voters(room):
+                raise ProtocolError("no puedes votar")
+            d["votes"][uid] = value  # puede cambiar su voto hasta que todos voten
+            self._resolve_double(room)
+        else:
+            if d["phase"] != "tie":
+                raise ProtocolError("no hay empate")
+            if uid != room.host:
+                raise ProtocolError("solo el anfitrión desempata")
+            self._set_double(room, value)
+        await self._broadcast(room)
+
     async def _leave(self, room: Room, uid: str) -> None:
         if room.game and room.game.phase != "over":
             raise ProtocolError("en plena partida usa Abandonar la mesa")
@@ -342,6 +411,9 @@ class Hub:
             return
         if room.host == uid:
             room.host = humans[0]
+        if room.double:
+            room.double["votes"].pop(uid, None)
+            self._resolve_double(room)
         pre = room.pre
         if pre:  # salió alguien en plena ceremonia: se limpia su voto y, si hace falta, se reinicia
             pre["votes"].pop(uid, None)
@@ -368,8 +440,10 @@ class Hub:
         c = self.conns.get(uid)
         if c:
             await c.send({"t": "left"})
-        if g.phase == "over" and self.on_finish:
-            self.on_finish(room)
+        if g.phase == "over":
+            if self.on_finish:
+                self.on_finish(room)
+            self._after_hand(room)
         humans = [u for u in room.members if u not in room.bots and u not in room.left]
         if not humans:  # nadie queda: se cierra la sala
             self.rooms.pop(room.code, None)
@@ -462,6 +536,13 @@ class Hub:
             "rules": room.rules.to_dict(),
             "started": room.game is not None,
             "round": room.round,
+            "stake": room.stake,
+            "double": None if not room.double else {
+                "phase": room.double["phase"],
+                "result": room.double["result"],
+                "votes": room.double["votes"],
+                "voters": self._double_voters(room),
+            },
             "pre": None if not room.pre else {
                 "phase": room.pre["phase"],
                 "voted": list(room.pre["votes"]),

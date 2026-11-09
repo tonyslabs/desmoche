@@ -21,7 +21,7 @@ def on_start(room: Room) -> None:
         return
     try:
         with SessionLocal() as db:
-            g = Game(code=room.code, status="playing", rules_json=room.rules.to_dict())
+            g = Game(code=room.code, status="playing", rules_json=room.rules.to_dict(), stake=room.stake)
             db.add(g)
             db.flush()
             for seat, uid in enumerate(room.members):

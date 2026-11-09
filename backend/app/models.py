@@ -66,6 +66,7 @@ class Game(Base):
     code: Mapped[str] = mapped_column(String(10), index=True)
     status: Mapped[str] = mapped_column(String(24), default='waiting', index=True)
     rules_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    stake: Mapped[int] = mapped_column(Integer, default=1, server_default='1')  # 1, o 2/4/… si "iba doble"
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
     winner_id: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
