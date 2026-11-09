@@ -37,7 +37,7 @@ class Rules:
     first_draws_twice: bool = True  # quien abre la mano roba dos cartas en su primer turno
     shuffle_ceremony: bool = True  # votación de quién baraja + barajada antes de repartir (la aplica la sala)
     must_meld_draw: bool = True  # la carta que levantas (mazo o descarte) debe entrar en un juego que bajas, o se regresa
-    window_secs: float = 7.0  # ventana tras cada carta al descarte para verificar juegos / agarrarla (0 = sin ventana)
+    window_secs: float = 5.0  # ventana tras cada carta al descarte para verificar juegos / agarrarla (0 = sin ventana)
     color_win: bool = True  # mano de un solo color tras el cambio: se puede "Ganar" directo o "Jugarla"
 
     def to_dict(self) -> dict:
@@ -76,6 +76,7 @@ class Game:
     window_epoch: int = 0  # cambia cada vez que la ventana se abre o se cierra (el hub lo usa para sus temporizadores)
     last_discarder: str | None = None  # quien soltó la carta que está arriba del descarte
     claim_blocked: set[str] = field(default_factory=set)  # quienes ya soltaron/rechazaron esa carta: no pueden agarrarla
+    window_declined: set[str] = field(default_factory=set)  # quienes dijeron "No me sirve" durante la ventana actual
     pending_from_discard: bool = False  # la carta levantada vino del descarte (si se regresa, es LA MISMA carta)
     owed: str | None = None  # quien abrió la mano y aún debe su segundo saque (si a nadie le sirvió el primero)
     color_pending: set[str] = field(default_factory=set)  # jugadores con mano de un solo color que deben elegir Ganar/Jugarla
@@ -215,6 +216,8 @@ class Game:
             p = self._check_turn(pid, "draw")
             if not self.discard:
                 raise RuleError("no hay descarte")
+            if pid in self.claim_blocked:
+                raise RuleError("esa carta la soltaste o la rechazaste: roba del mazo")
         card = self.discard.pop()
         p.hand.append(card)
         self._after_draw(card, "discard")
@@ -224,6 +227,19 @@ class Game:
         if self.window_open:
             self.window_open = False
             self.window_epoch += 1
+        self.window_declined = set()
+
+    def decline_window(self, pid: str) -> None:
+        """"No me sirve" durante la ventana: avisa que no vas a agarrar la carta. Cuando todos los que podían
+        agarrarla lo dicen, el hub cierra la ventana antes de tiempo y se desbloquea el mazo."""
+        p = self._player(pid)
+        if not self.window_open or p.passed or pid in self.claim_blocked:
+            return  # la ventana ya cerró o no te toca decidir: no hay nada que rechazar
+        self.window_declined.add(pid)
+
+    def window_claimers(self) -> list[str]:
+        """Quienes todavía pueden agarrar la carta que acaba de caer al descarte."""
+        return [x.id for x in self.players if not x.passed and x.id not in self.claim_blocked]
 
     def _put_on_discard(self, card: Card, by: str, same_card: bool = False) -> None:
         """Una carta cae al descarte: se abre la ventana en la que todos revisan sus juegos y pueden agarrarla.
@@ -231,7 +247,8 @@ class Game:
         self.discard.append(card)
         self.last_discarder = by
         self.claim_blocked = ({by} | self.claim_blocked) if same_card else {by}
-        if self.rules.window_secs > 0:
+        self.window_declined = set()
+        if self.rules.window_secs > 0 and self.window_claimers():  # sin nadie que pueda agarrarla no hay nada que esperar
             self.window_open = True
             self.window_epoch += 1
 
@@ -274,8 +291,9 @@ class Game:
         p = self._check_turn(pid, "decide", "meld")
         assert self.pending is not None
         card, self.pending = self.pending, None
+        from_discard = self.pending_from_discard
         p.hand.remove(card)
-        self._put_on_discard(card, pid, same_card=self.pending_from_discard)
+        self._put_on_discard(card, pid, same_card=from_discard)
         self.pending_from_discard = False
         owed_idx = next((i for i, x in enumerate(self.players) if x.id == self.owed), None)
         if owed_idx is not None and self.owed != pid and not self.players[owed_idx].passed:
@@ -284,6 +302,14 @@ class Game:
             if not self.stock and not self.rules.reshuffle_discard:
                 self.phase, self.winner, self.end_reason = "over", None, "stock_out"
                 self.window_open = False
+            return
+        if from_discard:
+            # regresar la carta que agarraste del descarte NO gasta tu turno: si otro puede quererla se reabre la ventana
+            # y, si a nadie le sirve (o no hay nadie más), se desbloquea el mazo para que robes de él
+            self.phase, self.cycles_left, self.drawn = "draw", 1, 0
+            if not self.stock and not self.rules.reshuffle_discard:
+                self.phase, self.winner, self.end_reason = "over", None, "stock_out"
+                self.close_window()
             return
         self._end_cycle()
 
@@ -462,6 +488,7 @@ class Game:
             "window_open": self.window_open,
             "last_discarder": self.last_discarder,
             "claim_blocked": sorted(self.claim_blocked),
+            "window_declined": sorted(self.window_declined),
             "color_eligible": pid in self.color_pending,
             # la carta que levantaste y aún debes resolver: solo tú la ves marcada
             "pending": self.pending.id if (self.pending and self.current.id == pid) else None,

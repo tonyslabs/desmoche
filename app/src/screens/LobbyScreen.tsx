@@ -8,8 +8,9 @@ import { colors, fonts, space } from '../theme';
 
 export function LobbyScreen() {
   const { me, room, up, error, send, go, logout } = useStore();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const wide = width >= 900;
+  const compact = !wide && height < 820; // celulares: que todo quepa sin scroll
   const [code, setCode] = useState('');
   const [bots, setBots] = useState(1);
   const isHost = !!(room && me && room.host === String(me.id));
@@ -22,7 +23,7 @@ export function LobbyScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.felt }}>
       <Halftone />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: wide ? 40 : space.m }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: wide ? 40 : compact ? 12 : space.m }}>
         {/* barra superior */}
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 1100, width: '100%', alignSelf: 'center' }}>
           <View style={{ flex: 1 }}>
@@ -32,21 +33,20 @@ export function LobbyScreen() {
           <Btn label="Salir" tone="ghost" onPress={logout} style={{ paddingVertical: 7, paddingHorizontal: 12 }} />
         </View>
 
-        <View style={{ flex: 1, flexDirection: wide ? 'row' : 'column', gap: wide ? 56 : 28, maxWidth: 1100, width: '100%', alignSelf: 'center', alignItems: wide ? 'center' : 'stretch', paddingVertical: wide ? 24 : 20 }}>
+        <View style={{ flex: wide ? 1 : undefined, flexDirection: wide ? 'row' : 'column', gap: wide ? 56 : compact ? 10 : 28, maxWidth: 1100, width: '100%', alignSelf: 'center', alignItems: wide ? 'center' : 'stretch', paddingVertical: wide ? 24 : compact ? 4 : 20 }}>
           {/* portada */}
-          <View style={{ flex: 1, alignItems: wide ? 'flex-start' : 'center' }}>
-            <CardFan ids={['7S', '7H', '7D', 'KC', 'AS']} scale={wide ? 1.55 : 1.05} />
-            <Text style={{ fontFamily: fonts.display, fontSize: wide ? 104 : 58, color: colors.paper, letterSpacing: -4, lineHeight: wide ? 100 : 56, marginTop: 12 }}>
+          <View style={{ flex: wide ? 1 : undefined, alignItems: wide ? 'flex-start' : 'center' }}>
+            {!(compact && height < 680) && <CardFan ids={['7S', '7H', '7D', 'KC', 'AS']} scale={wide ? 1.55 : compact ? 0.55 : 1.05} />}
+            <Text style={{ fontFamily: fonts.display, fontSize: wide ? 104 : compact ? 44 : 58, color: colors.paper, letterSpacing: -4, lineHeight: wide ? 100 : compact ? 44 : 56, marginTop: compact ? 0 : 12 }}>
               Des<Text style={{ color: colors.cherry }}>moche</Text>
             </Text>
-            <View style={{ height: 10 }} />
+            <View style={{ height: compact ? 2 : 10 }} />
             <Mono color={colors.mustard} size={wide ? 15 : 13}>tríos · escaleras · y mucho moche</Mono>
-            <View style={{ height: 6 }} />
-            <Mono color={colors.chalk} size={12}>10 cartas abajo y se acabó la mano.</Mono>
+            {!compact && <><View style={{ height: 6 }} /><Mono color={colors.chalk} size={12}>10 cartas abajo y se acabó la mano.</Mono></>}
           </View>
 
           {/* paneles */}
-          <View style={{ flex: 1, maxWidth: 520, width: '100%', gap: space.m }}>
+          <View style={{ flex: wide ? 1 : undefined, maxWidth: 520, width: '100%', alignSelf: 'center', gap: compact ? 10 : space.m }}>
             <ErrorBar msg={error} />
             {!room ? (
               <>

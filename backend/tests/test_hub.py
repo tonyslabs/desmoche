@@ -539,7 +539,7 @@ def test_out_of_turn_claim_over_ws_first_click_wins_and_cancels_the_timer():
         assert a.last("error")
         await hub.handle(c.conn, {"t": "return"})  # c no puede usarla: la regresa y se reabre la ventana
         st = b.last()["game"]
-        assert st["window_open"] is True and st["last_discarder"] == "c" and st["turn"] == "a"  # sigue después de c
+        assert st["window_open"] is True and st["last_discarder"] == "c" and st["turn"] == "c"  # c conserva el turno
         assert room.window_epoch == g.window_epoch  # temporizador nuevo para la ventana nueva
     run(go())
 
@@ -617,4 +617,37 @@ def test_room_rules_are_strictly_validated():
         a.conn._stamps.clear()
         await hub.handle(a.conn, {"t": "create", "rules": {"window_secs": 5, "dar_cambio": False, "hand_size": 9}})
         assert a.last()["room"]["rules"]["window_secs"] == 5
+    run(go())
+
+
+def test_no_me_sirve_from_everyone_closes_the_window_early_and_unlocks_the_stock():
+    async def go():
+        hub, (a, b, c), room = await window_room(3, secs=30)
+        g = room.game
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        await hub.handle(a.conn, {"t": "return"})  # cae al descarte: pueden agarrarla b y c
+        await hub.handle(b.conn, {"t": "decline"})
+        assert g.window_open and b.last()["game"]["window_declined"] == ["b"]  # falta c
+        await hub.handle(c.conn, {"t": "decline"})
+        assert not g.window_open and b.last()["game"]["window_ms"] is None  # todos dijeron que no: se acaba la espera
+        await hub.handle(b.conn, {"t": "draw", "source": "stock"})
+        assert b.last()["game"]["phase"] == "decide"
+    run(go())
+
+
+def test_decline_by_the_human_closes_the_window_the_cpu_opened():
+    async def go():
+        hub, (a,), room = await window_room(1, bots=1, secs=30, flags={"must_meld_draw": True})
+        g = room.game
+        g.players[0].hand, g.players[1].hand = cards("KS", "QD", "2H"), cards("9C", "KD", "3H")
+        g.stock, g.discard = cards("3C", "4D", "5S"), []
+        g.turn, g.phase = 1, "draw"
+        g.current.hand.append(cards("AC")[0])
+        g._put_on_discard(g.current.hand.pop(), "cpu-1")  # la CPU suelta una carta: el humano puede agarrarla
+        assert g.window_open and g.window_claimers() == [a.conn.user_id]
+        g.turn = 0
+        await hub.handle(a.conn, {"t": "decline"})  # "No me sirve": nadie más puede agarrarla, se libera el mazo
+        assert not g.window_open
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        assert a.last()["game"]["phase"] == "decide"
     run(go())

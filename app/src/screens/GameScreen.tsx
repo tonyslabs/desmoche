@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { Btn, Chip, ErrorBar, Mono } from '../components/ui';
-import { PlayingCard } from '../components/PlayingCard';
+import { CARD_W, PlayingCard } from '../components/PlayingCard';
 import { DealAnimation } from '../components/DealAnimation';
 import { Halftone } from '../components/Halftone';
 import { CountdownRing } from '../components/CountdownRing';
@@ -15,12 +15,13 @@ let lastDealtRound = -1; // la animación de reparto se muestra una vez por mano
 
 export function GameScreen() {
   const { me, room, game, error, send, go } = useStore();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const [sel, setSel] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<'pass' | 'abandon' | null>(null);
   const [showDeal, setShowDeal] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
   const [now, setNow] = useState(Date.now());
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null); // espacio que le queda a la mesa (sin scroll)
   const deadline = React.useRef<number | null>(null);
 
   const mine = game?.players.find(p => p.id === String(me?.id));
@@ -77,7 +78,9 @@ export function GameScreen() {
   if (!game && room?.pre) return <PreGame />;
   if (!game || !mine || !rules || !plan) return null;
   const small = width < 520;
-  const cs = small ? 0.62 : 0.8;
+  const tight = height < 640; // celulares bajitos: todo más compacto para que nada haga scroll
+  const kBox = box ? Math.max(0.62, Math.min(1, box.h / (small ? 430 : 520))) : 1;
+  const cs = (small ? 0.62 : 0.8) * kBox;
   const myIndex = game.players.findIndex(p => p.id === mine.id);
   // rivales en el orden en que juegan después de mí (a contra reloj)
   const rivalsInTurnOrder = game.players.map((_, k) => game.players[(myIndex + 1 + k) % game.players.length]).filter(p => p.id !== mine.id);
@@ -123,17 +126,18 @@ export function GameScreen() {
   const windowOpen = game.window_open && !over;
   const secsLeft = deadline.current ? Math.max(0, Math.ceil((deadline.current - now) / 1000)) : 0;
   const winFrac = deadline.current && rules.window_secs ? Math.max(0, Math.min(1, (deadline.current - now) / (rules.window_secs * 1000))) : 0;
+  const declined = game.window_declined.includes(mine.id);
   const canClaim = windowOpen && !iPassed && game.phase === 'draw' && !game.claim_blocked.includes(mine.id); // agarrar el descarte fuera de turno (no quien ya la soltó o rechazó)
-  const canTakeDiscard = canClaim || (isMyTurn && game.phase === 'draw' && !windowOpen && !iPassed);
+  const canTakeDiscard = canClaim || (isMyTurn && game.phase === 'draw' && !windowOpen && !iPassed && !game.claim_blocked.includes(mine.id));
   const canDrawStock = isMyTurn && game.phase === 'draw' && !windowOpen && !iPassed;
   const coloring = game.phase === 'color' && !over;
   const hint = over ? '' : swapping
     ? (mine.gave ? 'Diste tu cambio. Esperando a los demás…' : `Dar cambio: elige 1 carta para ${name(game.swap_to)}, a tu izquierda`)
     : coloring ? (game.color_eligible ? '¡Tu mano es de un solo color! Elige Ganar o Jugarla' : 'Alguien tiene la mano de un solo color y está decidiendo…')
     : iPassed ? 'Pasaste: esperas a ver cómo termina la mano'
-    : windowOpen ? (canClaim ? `Revisa tu mano: toca el descarte si te sirve (${secsLeft}s)` : game.claim_blocked.includes(mine.id) ? 'Soltaste o rechazaste esa carta: los demás pueden agarrarla' : `Esperando (${secsLeft}s)…`)
+    : windowOpen ? (canClaim ? (declined ? `Dijiste que no te sirve. Esperando a los demás (${secsLeft}s)…` : `¿Te sirve el descarte? Revisa tu mano (${secsLeft}s)`) : game.claim_blocked.includes(mine.id) ? 'Soltaste o rechazaste esa carta: los demás pueden agarrarla' : `Esperando (${secsLeft}s)…`)
     : !isMyTurn ? `Turno de ${name(game.turn)}…`
-    : game.phase === 'draw' ? (game.cycles_left === 2 ? 'Abres la mano: tienes dos robos del mazo' : rules.must_meld_draw ? 'Roba del mazo (decides si te sirve) o del descarte (si o si bajas un juego con esa carta)' : 'Roba del mazo o del descarte')
+    : game.phase === 'draw' ? (game.cycles_left === 2 ? 'Abres la mano: tienes dos robos del mazo' : rules.must_meld_draw ? 'Roba del mazo (decides si te sirve) o del descarte (bajas juego con esa carta)' : 'Roba del mazo o del descarte')
     : game.phase === 'decide' ? 'Sacaste del mazo: ¿te sirve?'
     : game.phase === 'meld' ? 'Baja un juego con la carta que levantaste, o regrésala al descarte'
     : 'Baja lo que quieras y bota una carta para terminar';
@@ -141,12 +145,14 @@ export function GameScreen() {
   // ---- todos los botones de la mesa viven debajo del mazo ----
   const actions = over ? null : (
     <>
-      {windowOpen && (
-        <View style={{ alignItems: 'center', gap: 6 }}>
-          <CountdownRing secsLeft={secsLeft} frac={winFrac} active={canClaim} />
-          <Mono color={canClaim ? colors.mustard : colors.chalk} size={10}>{canClaim ? 'TOCA EL DESCARTE SI TE SIRVE' : 'REVISEN SUS JUEGOS'}</Mono>
+      {windowOpen && canClaim && !declined && (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <Btn label="Me sirve" tone="cherry" onPress={() => draw('discard')} style={{ paddingVertical: 8, paddingHorizontal: 14 }} />
+          <Btn label="No me sirve" tone="mustard" onPress={() => send({ t: 'decline' })} style={{ paddingVertical: 8, paddingHorizontal: 14 }} />
         </View>
       )}
+      {windowOpen && !canClaim && <Mono color={colors.chalk} size={10}>REVISEN SUS JUEGOS</Mono>}
+      {windowOpen && canClaim && declined && <Mono color={colors.chalk} size={10}>DIJISTE QUE NO TE SIRVE</Mono>}
       {coloring && game.color_eligible && (
         <>
           <Mono color={colors.mustard} size={12}>¡Tu mano es de un solo color!</Mono>
@@ -161,7 +167,7 @@ export function GameScreen() {
       )}
       {deciding && game.pending && (
         <>
-          <PlayingCard id={game.pending} scale={0.85} />
+          <PlayingCard id={game.pending} scale={tight ? 0.6 : 0.85} />
           <Mono color={colors.mustard} size={11}>Sacaste esta carta: ¿te sirve?</Mono>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Btn label="Me sirve" tone="cherry" onPress={() => send({ t: 'keep' })} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
@@ -171,7 +177,7 @@ export function GameScreen() {
       )}
       {myAct && (
         <>
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+          <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
             <Btn label={selTable.length ? 'Desmochar / armar' : 'Bajar juego'} tone="cherry" disabled={!plan.okNew} onPress={() => { send({ t: 'arrange', melds: plan.arrangeNew }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
             {melding && <Btn label="Regresar al descarte" tone="mustard" onPress={() => { setSel([]); send({ t: 'return' }); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />}
             {paying && <Btn label="Botar" tone="mustard" disabled={!(selHand.length === 1 && selTable.length === 0)} onPress={() => { send({ t: 'discard', card: selHand[0] }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />}
@@ -189,7 +195,7 @@ export function GameScreen() {
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.felt }}>
+    <View style={{ flex: 1, backgroundColor: colors.felt, overflow: 'hidden' }}>
       <Halftone color="#134A37" />
 
       {/* valor de la mano cuando va doble */}
@@ -207,89 +213,116 @@ export function GameScreen() {
         </View>
       )}
 
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space.m, paddingTop: 44, paddingBottom: 8 }}>
-        {/* mesa redonda: rivales alrededor (cartas boca abajo), mazo y descarte al centro, botones debajo */}
-        <RoundTable
-          me={{ name: me?.display_name ?? '', active: isMyTurn && !swapping && !over }}
-          seats={rivalsInTurnOrder.slice().reverse().map(p => ({
-            id: p.id,
-            name: name(p.id),
-            handCount: p.hand_count,
-            passed: p.passed,
-            left: p.left,
-            active: game.turn === p.id && !swapping && !over,
-            melds: p.melds,
-            note: swapping ? (p.gave ? 'dio cambio ✓' : 'falta dar cambio') : undefined,
-            onMeldPress: rules.extend_others && myAct ? (i: number, m: string[]) => extendOther(p.id, i, m) : undefined,
-          }))}
-          center={
-            <View style={{ flexDirection: 'row', gap: 18, alignItems: 'flex-start', justifyContent: 'center' }}>
-              <View style={{ alignItems: 'center' }}>
-                <PlayingCard id={null} faceDown scale={cs} onPress={canDrawStock ? () => draw('stock') : undefined} dim={!canDrawStock} />
-                <Mono color={colors.mustard} size={11}>mazo {game.stock}</Mono>
-              </View>
-              <View style={{ alignItems: 'center' }}>
-                {game.discard_top ? (
-                  <PlayingCard id={game.discard_top} scale={cs} selected={canClaim} onPress={canTakeDiscard ? () => draw('discard') : undefined} />
-                ) : (
-                  <View style={{ width: 64 * cs, height: 92 * cs, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.mustard, opacity: 0.45, borderRadius: 6 * cs, alignItems: 'center', justifyContent: 'center' }}>
-                    <Mono color={colors.mustard} size={9}>vacío</Mono>
+      {/* mesa: ocupa todo el alto que sobra; los juegos y la mano van fijos abajo (nada hace scroll) */}
+      <View style={{ flex: 1, minHeight: 0, paddingTop: 34 }}>
+        <View style={{ flex: 1, minHeight: 0 }} onLayout={e => { const { width: w, height: h } = e.nativeEvent.layout; setBox(b => (b && Math.abs(b.w - w) < 1 && Math.abs(b.h - h) < 1 ? b : { w, h })); }}>
+          {box && (
+            <RoundTable
+              box={box}
+              me={{ name: me?.display_name ?? '', active: isMyTurn && !swapping && !over }}
+              seats={rivalsInTurnOrder.slice().reverse().map(p => ({
+                id: p.id,
+                name: name(p.id),
+                handCount: p.hand_count,
+                passed: p.passed,
+                left: p.left,
+                active: game.turn === p.id && !swapping && !over,
+                melds: p.melds,
+                note: swapping ? (p.gave ? 'dio cambio ✓' : 'falta dar cambio') : undefined,
+                onMeldPress: rules.extend_others && myAct ? (i: number, m: string[]) => extendOther(p.id, i, m) : undefined,
+              }))}
+              center={
+                <View style={{ flexDirection: 'row', gap: small ? 10 : 18, alignItems: 'flex-start', justifyContent: 'center' }}>
+                  <View style={{ alignItems: 'center' }}>
+                    <PlayingCard id={null} faceDown scale={cs} onPress={canDrawStock ? () => draw('stock') : undefined} dim={!canDrawStock} />
+                    <Mono color={colors.mustard} size={11}>mazo {game.stock}</Mono>
                   </View>
-                )}
-                <Mono color={colors.mustard} size={11}>descarte</Mono>
-              </View>
-            </View>
-          }
-          actions={actions}
-        />
-        <View style={{ height: space.m }} />
-
-        <View style={{ alignItems: 'center' }}><Mono color={colors.paper}>{hint}</Mono></View>
-        <View style={{ height: space.s }} />
-        <ErrorBar msg={error} />
-
-        {/* mis juegos */}
-        {mine.melds.length > 0 && <View style={{ alignItems: 'center' }}><Mono color={colors.mustard}>TUS JUEGOS · {mine.melds.reduce((a, m) => a + m.length, 0)}/{rules.win_cards}</Mono></View>}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 6, justifyContent: 'center' }}>
-          {mine.melds.map((m, i) => (
-            <View key={i} style={{ alignItems: 'center' }}>
-              <View style={{ flexDirection: 'row' }}>
-                {m.map((c, k) => <View key={c} style={{ marginLeft: k ? -22 * cs : 0 }}><PlayingCard id={c} scale={cs} selected={sel.includes(c)} onPress={myAct ? () => toggle(c) : undefined} /></View>)}
-              </View>
-              <Mono color={colors.mute} size={9}>juego {i + 1}</Mono>
-            </View>
-          ))}
+                  {windowOpen && (
+                    <View style={{ alignSelf: 'center', marginTop: -10 }}>
+                      <CountdownRing secsLeft={secsLeft} frac={winFrac} active={canClaim && !declined} size={small ? 58 : 84} />
+                    </View>
+                  )}
+                  <View style={{ alignItems: 'center' }}>
+                    {game.discard_top ? (
+                      <PlayingCard id={game.discard_top} scale={cs} selected={canClaim && !declined} onPress={canTakeDiscard ? () => draw('discard') : undefined} />
+                    ) : (
+                      <View style={{ width: 64 * cs, height: 92 * cs, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.mustard, opacity: 0.45, borderRadius: 6 * cs, alignItems: 'center', justifyContent: 'center' }}>
+                        <Mono color={colors.mustard} size={9}>vacío</Mono>
+                      </View>
+                    )}
+                    <Mono color={colors.mustard} size={11}>descarte</Mono>
+                  </View>
+                </View>
+              }
+              actions={actions}
+            />
+          )}
+          <View pointerEvents="none" style={{ position: 'absolute', left: 8, right: 8, bottom: 0, zIndex: 25 }}><ErrorBar msg={error} /></View>
         </View>
-      </ScrollView>
-
-      {/* mi mano, centrada */}
-      <View style={{ backgroundColor: colors.ink, padding: space.s, borderTopWidth: 2, borderColor: colors.mustard }}>
-        {mine.incoming && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 8 }}>
-            <PlayingCard id={null} faceDown scale={0.5} />
-            <View style={{ flexShrink: 1 }}><Mono color={colors.mustard}>Te dieron una carta. No la puedes levantar hasta que des la tuya.</Mono></View>
-          </View>
-        )}
-        {!iPassed && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center', justifyContent: 'center', marginBottom: 4 }}>
-            <Mono color={colors.mute} size={11}>ORDENAR</Mono>
-            <Chip label="Por palo" on={false} onPress={sortBySuit} small dark />
-            <Chip label="Por valor" on={false} onPress={sortByRank} small dark />
-            <Chip label="◀" on={false} onPress={() => moveSel(-1)} small dark />
-            <Chip label="▶" on={false} onPress={() => moveSel(1)} small dark />
-            <Chip label="Juntar" on={false} onPress={gatherSel} small dark />
-          </View>
-        )}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ opacity: iPassed ? 0.4 : 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: 14, paddingHorizontal: 6 }}>
-          {order.map((id, k) => (
-            <View key={id} style={{ marginLeft: k ? -10 : 0 }}>
-              {game.pending === id && <Text style={{ position: 'absolute', top: -13, left: 6, zIndex: 2, fontFamily: fonts.monoBold, fontSize: 9, color: colors.cherry }}>LEVANTADA</Text>}
-              {game.received === id && <Text style={{ position: 'absolute', top: -13, left: 6, zIndex: 2, fontFamily: fonts.monoBold, fontSize: 9, color: colors.mustard }}>RECIBIDA</Text>}
-              <PlayingCard id={id} scale={small ? 0.85 : 1} selected={sel.includes(id)} onPress={iPassed ? undefined : () => toggle(id)} />
-            </View>
-          ))}
-        </ScrollView>
       </View>
+
+      {/* qué hacer ahora */}
+      <View style={{ paddingHorizontal: 12, minHeight: 26, justifyContent: 'center', alignItems: 'center' }}>
+        <Text numberOfLines={2} style={{ fontFamily: fonts.mono, fontSize: small ? 11 : 13, color: colors.paper, textAlign: 'center' }}>{hint}</Text>
+      </View>
+
+      {/* mis juegos: bien a la vista, con cartas grandes y fondo propio */}
+      {mine.melds.length > 0 && (() => {
+        const availM = width - 16 - 20 - 12;
+        const sum = mine.melds.reduce((acc, m) => acc + 1 + 0.55 * (m.length - 1), 0);
+        const ms = Math.max(0.4, Math.min(small ? 0.74 : 0.9, (availM - 14 * (mine.melds.length - 1)) / sum / CARD_W)) * (tight ? 0.85 : 1);
+        return (
+          <View style={{ marginHorizontal: 8, marginBottom: 6, paddingHorizontal: 10, paddingTop: 3, paddingBottom: 5, backgroundColor: 'rgba(10,8,7,0.42)', borderRadius: 10, borderWidth: 1.5, borderColor: colors.mustard, alignItems: 'center' }}>
+            <Mono color={colors.mustard} size={10}>TUS JUEGOS · {mine.melds.reduce((acc, m) => acc + m.length, 0)}/{rules.win_cards}</Mono>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, justifyContent: 'center', paddingTop: 8 }}>
+              {mine.melds.map((m, i) => (
+                <View key={i} style={{ flexDirection: 'row' }}>
+                  {m.map((c, k) => <View key={c} style={{ marginLeft: k ? -CARD_W * ms * 0.45 : 0 }}><PlayingCard id={c} scale={ms} selected={sel.includes(c)} onPress={myAct ? () => toggle(c) : undefined} /></View>)}
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      })()}
+
+      {/* mi mano, centrada y siempre completa a lo ancho */}
+      {(() => {
+        const availW = width - 16;
+        const n = Math.max(order.length, 1);
+        const stepFor = (h: number) => (n > 1 ? Math.min(CARD_W * h * 0.95, (availW - CARD_W * h) / (n - 1)) : 0);
+        let hs = tight ? 0.72 : small ? 0.85 : 1;
+        while (hs > 0.55 && stepFor(hs) < CARD_W * hs * 0.5) hs -= 0.05;
+        const step = stepFor(hs);
+        return (
+          <View style={{ backgroundColor: colors.ink, paddingHorizontal: space.s, paddingTop: 6, paddingBottom: 8, borderTopWidth: 2, borderColor: colors.mustard }}>
+            {mine.incoming && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 6 }}>
+                <PlayingCard id={null} faceDown scale={0.4} />
+                <View style={{ flexShrink: 1 }}><Mono color={colors.mustard} size={11}>Te dieron una carta. No la levantas hasta que des la tuya.</Mono></View>
+              </View>
+            )}
+            {!iPassed && (
+              <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center', marginBottom: 2 }}>
+                {!small && <Mono color={colors.mute} size={11}>ORDENAR</Mono>}
+                <Chip label="Por palo" on={false} onPress={sortBySuit} small dark />
+                <Chip label="Por valor" on={false} onPress={sortByRank} small dark />
+                <Chip label="◀" on={false} onPress={() => moveSel(-1)} small dark />
+                <Chip label="▶" on={false} onPress={() => moveSel(1)} small dark />
+                <Chip label="Juntar" on={false} onPress={gatherSel} small dark />
+              </View>
+            )}
+            <View style={{ flexDirection: 'row', justifyContent: 'center', paddingTop: 14, opacity: iPassed ? 0.4 : 1 }}>
+              {order.map((id, k) => (
+                <View key={id} style={{ marginLeft: k ? step - CARD_W * hs : 0 }}>
+                  {game.pending === id && <Text style={{ position: 'absolute', top: -13, left: 2, zIndex: 2, fontFamily: fonts.monoBold, fontSize: 9, color: colors.cherry }}>LEVANTADA</Text>}
+                  {game.received === id && <Text style={{ position: 'absolute', top: -13, left: 2, zIndex: 2, fontFamily: fonts.monoBold, fontSize: 9, color: colors.mustard }}>RECIBIDA</Text>}
+                  <PlayingCard id={id} scale={hs} selected={sel.includes(id)} onPress={iPassed ? undefined : () => toggle(id)} />
+                </View>
+              ))}
+            </View>
+          </View>
+        );
+      })()}
 
       {/* confirmaciones de Pasar / Abandonar */}
       {confirm && (

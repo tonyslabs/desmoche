@@ -22,6 +22,7 @@ interface Props {
   me: { name: string; active?: boolean; badge?: string; avatar?: boolean };
   center: React.ReactNode; // mazo y descarte
   actions?: React.ReactNode; // TODOS los botones de la mesa, justo debajo del mazo
+  box?: { w: number; h: number }; // espacio disponible medido: la mesa se ajusta a él y no hace falta scroll
 }
 
 // Ángulos (grados, 90 = arriba) de los rivales alrededor de la mesa; yo estoy abajo.
@@ -47,16 +48,17 @@ function Avatar({ name, active, badge, size }: { name: string; active?: boolean;
 }
 
 /** Mesa redonda (óvalo de madera y fieltro): rivales sentados alrededor, mazo al centro y los botones debajo del mazo. */
-export function RoundTable({ seats, me, center, actions }: Props) {
+export function RoundTable({ seats, me, center, actions, box }: Props) {
   const { width, height: winH } = useWindowDimensions();
-  const W = Math.min(width - 16, 1000);
+  const W = Math.min((box ? box.w : width) - 8, 1000);
   const narrow = W < 560;
-  const H = narrow ? 470 : Math.max(470, Math.min(winH * 0.62, 640));
+  const H = box ? Math.max(230, box.h - 4) : narrow ? 470 : Math.max(470, Math.min(winH * 0.62, 640));
+  const k = box ? Math.max(0.62, Math.min(1, H / (narrow ? 430 : 520))) : 1; // la mesa se encoge si falta alto
   const rx = W / 2 - 4, ry = H / 2 - 4, cx = W / 2, cy = H / 2;
-  const SW = narrow ? 126 : 200;
-  const cardScale = narrow ? 0.3 : 0.4;
-  const meldScale = narrow ? 0.28 : 0.36;
-  const avatar = narrow ? 40 : 52;
+  const SW = narrow ? 120 : 200;
+  const cardScale = (narrow ? 0.3 : 0.4) * k;
+  const meldScale = (narrow ? 0.3 : 0.36) * k;
+  const avatar = (narrow ? 40 : 52) * k;
   const angles = ANGLES[Math.min(seats.length, 3)] ?? ANGLES[3];
   const fx = narrow ? 0.64 : 0.7, fy = 0.68;
 
@@ -93,7 +95,7 @@ export function RoundTable({ seats, me, center, actions }: Props) {
             ) : null}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: s.handCount === undefined ? 6 : 0 }}>
               {s.handCount !== undefined && s.active && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.mustard }} />}
-              <Text numberOfLines={1} style={{ fontFamily: fonts.displayMid, fontSize: narrow ? 14 : 18, color: s.active ? colors.mustard : colors.paper, maxWidth: SW - 20 }}>{s.name}</Text>
+              <Text numberOfLines={1} style={{ fontFamily: fonts.displayMid, fontSize: narrow ? 13 : 18, color: s.active ? colors.mustard : colors.paper, maxWidth: SW - 20 }}>{s.name}</Text>
             </View>
             {s.note ? <Text style={{ fontFamily: fonts.mono, fontSize: 10, color: colors.chalk, marginTop: 1, textAlign: 'center' }}>{s.note}</Text> : null}
             {s.handCount !== undefined && (
@@ -126,15 +128,15 @@ export function RoundTable({ seats, me, center, actions }: Props) {
       })}
 
       {/* centro: mazo/descarte y, justo debajo, TODOS los botones de la mesa */}
-      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', paddingTop: seats.length === 1 ? 40 : 26 }}>
+      <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', paddingTop: (seats.length === 1 ? 40 : 26) * k }}>
         {center}
         {actions ? (
-          <View style={{ marginTop: 12, width: Math.min(W * 0.6, 440), alignItems: 'center', gap: 8 }}>{actions}</View>
+          <View style={{ marginTop: 8 * k + 2, width: Math.min(W * (narrow ? 0.9 : 0.6), 440), alignItems: 'center', gap: 6 }}>{actions}</View>
         ) : null}
       </View>
 
       {/* yo, abajo */}
-      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 14, alignItems: 'center' }}>
+      <View style={{ position: 'absolute', left: 0, right: 0, bottom: 8, alignItems: 'center' }}>
         {me.avatar ? (
           <View style={{ alignItems: 'center' }}>
             <Avatar name={me.name} active={me.active} badge={me.badge} size={avatar} />

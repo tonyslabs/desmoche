@@ -22,8 +22,9 @@ type Mode = 'login' | 'register';
 
 export function AuthScreen() {
   const { login, register, social, authError } = useStore();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const wide = width >= 900;
+  const compact = !wide && height < 820; // celulares: que todo quepa sin scroll
   const [mode, setMode] = useState<Mode>('login');
   const [googleOn, setGoogleOn] = useState(false);
   const [f, setF] = useState({ username: '', name: '', password: '', again: '' });
@@ -59,12 +60,12 @@ export function AuthScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.felt }}>
       <Halftone />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: wide ? 40 : space.l }} keyboardShouldPersistTaps="handled">
-        <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 64 : 24, maxWidth: 1000, width: '100%', alignSelf: 'center', alignItems: wide ? 'center' : 'stretch' }}>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: wide ? 40 : compact ? 14 : space.l }} keyboardShouldPersistTaps="handled">
+        <View style={{ flexDirection: wide ? 'row' : 'column', gap: wide ? 64 : compact ? 10 : 24, maxWidth: 1000, width: '100%', alignSelf: 'center', alignItems: wide ? 'center' : 'stretch' }}>
           {/* portada */}
-          <View style={{ flex: 1, alignItems: wide ? 'flex-start' : 'center' }}>
-            <CardFan ids={['7S', '7H', '7D', 'KC', 'AS']} scale={wide ? 1.5 : 0.95} />
-            <Text style={{ fontFamily: fonts.display, fontSize: wide ? 100 : 54, color: colors.paper, letterSpacing: -4, lineHeight: wide ? 96 : 52, marginTop: 10 }}>
+          <View style={{ flex: wide ? 1 : undefined, alignItems: wide ? 'flex-start' : 'center' }}>
+            {!(compact && (mode === 'register' || height < 680)) && <CardFan ids={['7S', '7H', '7D', 'KC', 'AS']} scale={wide ? 1.5 : compact ? 0.55 : 0.95} />}
+            <Text style={{ fontFamily: fonts.display, fontSize: wide ? 100 : compact ? 42 : 54, color: colors.paper, letterSpacing: -4, lineHeight: wide ? 96 : compact ? 42 : 52, marginTop: compact ? 0 : 10 }}>
               Des<Text style={{ color: colors.cherry }}>moche</Text>
             </Text>
             <View style={{ height: 10 }} />
@@ -72,9 +73,9 @@ export function AuthScreen() {
           </View>
 
           {/* acceso */}
-          <View style={{ flex: 1, maxWidth: 440, width: '100%' }}>
-            <View style={{ backgroundColor: colors.felt, borderWidth: 2, borderColor: colors.paper, borderRadius: radius.s, padding: space.l }}>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: space.m }}>
+          <View style={{ flex: wide ? 1 : undefined, maxWidth: 440, width: '100%', alignSelf: 'center' }}>
+            <View style={{ backgroundColor: colors.felt, borderWidth: 2, borderColor: colors.paper, borderRadius: radius.s, padding: compact ? 14 : space.l }}>
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: compact ? 10 : space.m }}>
                 <Tab m="login" label="Entrar" />
                 <Tab m="register" label="Crear cuenta" />
               </View>

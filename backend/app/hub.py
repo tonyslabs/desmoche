@@ -264,6 +264,9 @@ class Hub:
         elif t == "color_play":
             g.color_play(uid)
             payload = {}
+        elif t == "decline":
+            g.decline_window(uid)
+            payload = {}
         elif t == "keep":
             g.keep_card(uid)
             payload = {}
@@ -290,10 +293,21 @@ class Hub:
             if self.on_finish:
                 self.on_finish(room)
             self._after_hand(room)
+        if self._window_settled(room):
+            g.close_window()
+            room.window_deadline = None
         self._arm_window(room)
         await self._broadcast(room)
 
     # ---------- ventana del descarte ----------
+    def _window_settled(self, room: Room) -> bool:
+        """Con la ventana abierta y al menos un "No me sirve", se cierra antes de tiempo si todos los que podían agarrar
+        la carta ya dijeron que no (la CPU que no la quiere cuenta como que dijo que no)."""
+        g = room.game
+        if not g or not g.window_open or not g.window_declined:
+            return False
+        return all(pid in g.window_declined or (pid in room.bots and not self._bot_claims(g, pid)) for pid in g.window_claimers())
+
     def _arm_window(self, room: Room) -> None:
         """Si se abrió una ventana nueva, arranca su cuenta regresiva en el servidor."""
         g = room.game

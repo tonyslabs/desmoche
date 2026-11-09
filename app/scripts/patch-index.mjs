@@ -19,7 +19,7 @@ const head = `
 
 const css = `
     <style id="desmoche-mobile">
-      html, body { background: #0F3D2E; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
+      html, body { background: #0F3D2E; overflow: hidden; overscroll-behavior: none; -webkit-text-size-adjust: 100%; }
       /* alto real en celulares (la barra del navegador sube y baja) y áreas seguras (notch / barra de gestos) */
       html, body, #root { height: 100%; height: 100dvh; }
       body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); box-sizing: border-box; }

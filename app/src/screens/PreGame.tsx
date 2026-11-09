@@ -1,5 +1,5 @@
-import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Text, View } from 'react-native';
 import { Btn, Chip, ErrorBar, Mono } from '../components/ui';
 import { Halftone } from '../components/Halftone';
 import { RoundTable } from '../components/RoundTable';
@@ -30,6 +30,7 @@ function Stepper({ current }: { current: number }) {
 /** Antes de repartir: se vota quién baraja, el anfitrión desempata y quien baraja lo hace las veces que quiera. */
 export function PreGame() {
   const { me, room, error, send } = useStore();
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const pre = room?.pre;
   if (!room || !pre || !me) return null;
   const myId = String(me.id);
@@ -98,26 +99,27 @@ export function PreGame() {
         {isHost && <Btn label="Cancelar" tone="ghost" onPress={() => send({ t: 'cancel' })} style={{ paddingVertical: 5, paddingHorizontal: 9 }} />}
         <Btn label="Salir" tone="ghost" onPress={() => send({ t: 'leave' })} style={{ paddingVertical: 5, paddingHorizontal: 9 }} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: space.m, paddingTop: 44, paddingBottom: 40 }}>
-        <View style={{ alignItems: 'center', gap: 6 }}>
-          <Mono color={colors.mustard} size={11}>— LA MESA SE PREPARA —</Mono>
-          <Text style={{ fontFamily: fonts.display, fontSize: 46, color: colors.paper, letterSpacing: -2, lineHeight: 48, textAlign: 'center' }}>{title}</Text>
-          <View style={{ height: 6 }} />
+      <View style={{ flex: 1, minHeight: 0, paddingTop: 52, paddingHorizontal: space.s, paddingBottom: 6 }}>
+        <View style={{ alignItems: 'center', gap: 4 }}>
+          <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: fonts.display, fontSize: 38, color: colors.paper, letterSpacing: -2, lineHeight: 40, textAlign: 'center' }}>{title}</Text>
           <Stepper current={step} />
         </View>
-        <View style={{ height: space.m }} />
-        <ErrorBar msg={error} />
-        <RoundTable
-          seats={seats}
-          me={{ name: me.display_name, active: iShuffle, badge: iShuffle ? 'B' : undefined, avatar: true }}
-          center={<ShuffleDeck pulse={pre.shuffles} />}
-          actions={actions}
-        />
-        <View style={{ height: 8 }} />
-        <View style={{ alignItems: 'center' }}>
-          <Mono color={colors.chalk} size={11}>B = quien baraja · abre la mano el siguiente a su contra reloj, y roba dos</Mono>
+        <View style={{ flex: 1, minHeight: 0, marginTop: 6 }} onLayout={e => { const { width: w, height: h } = e.nativeEvent.layout; setBox(b => (b && Math.abs(b.w - w) < 1 && Math.abs(b.h - h) < 1 ? b : { w, h })); }}>
+          {box && (
+            <RoundTable
+              box={box}
+              seats={seats}
+              me={{ name: me.display_name, active: iShuffle, badge: iShuffle ? 'B' : undefined, avatar: true }}
+              center={<ShuffleDeck pulse={pre.shuffles} />}
+              actions={actions}
+            />
+          )}
+          <View pointerEvents="none" style={{ position: 'absolute', left: 8, right: 8, top: 0, zIndex: 25 }}><ErrorBar msg={error} /></View>
         </View>
-      </ScrollView>
+        <View style={{ alignItems: 'center', paddingTop: 4 }}>
+          <Text style={{ fontFamily: fonts.mono, fontSize: 10, color: colors.chalk, textAlign: 'center' }}>B = quien baraja · abre el siguiente a su contra reloj, y roba dos</Text>
+        </View>
+      </View>
     </View>
   );
 }

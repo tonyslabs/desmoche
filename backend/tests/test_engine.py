@@ -399,8 +399,15 @@ def test_discard_draw_commits_to_a_meld_or_returns_it():
     assert g.phase == "play" and g.discard == []
     # y regresar la carta tomada del descarte la deja otra vez arriba, sin ganar nada
     g2 = mkp(["KS", "QD", "2H"], ["3D"], ["5C"])
+    g2.claim_blocked, g2.last_discarder = {"b"}, "b"  # el descarte lo soltó b
     g2.draw_discard("a"); g2.return_card("a")
-    assert g2.discard == cards("5C") and g2.current.id == "b" and len(g2.players[0].hand) == 3
+    # regresarla NO gasta el turno: con solo dos jugadores nadie más la puede querer, así que "a" sigue y roba del mazo
+    assert g2.discard == cards("5C") and g2.current.id == "a" and g2.phase == "draw" and not g2.window_open and len(g2.players[0].hand) == 3
+    with pytest.raises(RuleError, match="roba del mazo"):
+        g2.draw_discard("a")  # tampoco puede retomar la misma carta que acaba de rechazar
+    g2.draw_stock("a")
+    assert g2.phase == "decide"
+
 
 
 def test_pending_card_can_be_pasted_on_someone_elses_meld():
@@ -516,8 +523,9 @@ def test_claim_then_return_reopens_the_window_and_passes_to_next_after_claimer()
     g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"], ["3S", "9H", "JD"]], ["3C", "4D", "AC"], window_secs=9)
     g.draw_stock("p0"); g.return_card("p0")
     g.draw_discard("p2")  # p2 agarra la carta (AC) fuera de turno
-    g.return_card("p2")  # y no le sirve: la regresa -> los 9 s empiezan de nuevo
-    assert g.window_open and g.discard == cards("AC") and g.last_discarder == "p2" and g.current.id == "p0"
+    g.return_card("p2")  # y no le sirve: la regresa -> la ventana empieza de nuevo para los que aún pueden agarrarla
+    assert g.window_open and g.discard == cards("AC") and g.last_discarder == "p2" and g.current.id == "p2" and g.phase == "draw"
+    assert g.window_claimers() == ["p1"]  # p0 la soltó, p2 la rechazó
     with pytest.raises(RuleError, match="soltaste"):
         g.draw_discard("p2")  # no la puede volver a agarrar él mismo
     g.draw_discard("p1")  # otro sí puede
@@ -535,8 +543,7 @@ def test_claim_cancels_the_openers_second_cycle_and_passed_players_cannot_claim(
     g.draw_discard("p1")  # p1 agarra: el segundo robo de p0 se pierde
     assert g.current.id == "p1" and g.cycles_left == 1
     g.return_card("p1")
-    assert g.current.id == "p2" or g.current.id == "p0"  # sigue después de p1 (p2 pasó, así que p0)
-    assert g.current.id == "p0"
+    assert g.current.id == "p0" and g.phase == "draw"  # al que abrió le toca su segundo saque (nadie quiso la carta)
 
 
 def test_window_disabled_and_closed_on_game_over():
@@ -684,7 +691,7 @@ def test_second_draw_is_forfeited_when_the_opener_leaves_or_passed():
     g.abandon("p0")  # el que abrió se va mientras p1 resuelve
     assert g.owed is None
     g.return_card("p1")  # p1 no la usa: ya no hay segundo saque que cumplir, sigue el círculo
-    assert g.current.id == "p2" and g.players[0].left
+    assert g.current.id == "p1" and g.phase == "draw" and g.players[0].left  # p1 conserva su turno: roba del mazo
     h = opener_game([JUNK, ["4S", "6S", "9H"], ["3C", "8D", "JD"]], ["3C", "4D", "5S"])
     h.draw_stock("p0"); h.return_card("p0")
     h.close_window()
@@ -698,3 +705,38 @@ def test_view_exposes_who_cannot_claim():
     assert g.view_for("p1")["claim_blocked"] == ["p0"]
     g.draw_discard("p1"); g.return_card("p1")
     assert g.view_for("p2")["claim_blocked"] == ["p0", "p1"]
+
+
+# ---------- regresar el descarte no gasta el turno; "No me sirve" en la ventana ----------
+def test_returning_a_grabbed_discard_with_two_players_unlocks_the_stock_at_once():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"]], ["3C", "4D", "AC"], window_secs=5)
+    g.draw_stock("p0"); g.return_card("p0")  # p0 saca del mazo y lo rechaza: AC al descarte
+    g.draw_discard("p1")  # p1 la toma pero no le sirve
+    g.return_card("p1")
+    assert not g.window_open and g.current.id == "p1" and g.phase == "draw"  # nadie más puede querer la carta: mazo libre
+    g.draw_stock("p1")
+    assert g.phase == "decide" and g.current.id == "p1"
+
+
+def test_returning_a_grabbed_discard_with_more_players_reopens_the_window_then_stock():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"], ["3S", "9H", "JD"]], ["3C", "4D", "AC"], window_secs=5)
+    g.draw_stock("p0"); g.return_card("p0")
+    g.draw_discard("p1"); g.return_card("p1")
+    assert g.window_open and g.current.id == "p1" and g.window_claimers() == ["p2"]
+    with pytest.raises(RuleError, match="espera"):
+        g.draw_stock("p1")  # mientras p2 valida, el mazo sigue bloqueado
+    g.close_window()  # a p2 no le sirvió
+    g.draw_stock("p1")
+    assert g.phase == "decide"
+
+
+def test_decline_marks_the_player_and_resets_with_each_window():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"], ["3S", "9H", "JD"]], ["3C", "4D", "AC"], window_secs=5)
+    g.draw_stock("p0"); g.return_card("p0")
+    g.decline_window("p0")  # quien la soltó no tiene nada que decidir
+    assert g.window_declined == set()
+    g.decline_window("p2")
+    assert g.window_declined == {"p2"} and g.view_for("p1")["window_declined"] == ["p2"]
+    g.close_window()
+    g.decline_window("p1")  # ya no hay ventana: se ignora
+    assert g.window_declined == set()

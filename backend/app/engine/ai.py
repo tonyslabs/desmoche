@@ -120,7 +120,7 @@ def choose_draw(g: Game, p: Player) -> str:
         return "discard" if top is not None else "stock"  # mazo realmente agotado
     if not g.stock and can_reshuffle:
         return "stock"  # robar del mazo rebaraja el descarte
-    if top is None:
+    if top is None or p.id in g.claim_blocked:  # la carta que uno mismo soltó o rechazó no se retoma
         return "stock"
     # el descarte compromete a bajar un juego con esa carta: solo se toma si de verdad forma uno
     if not g.rules.must_meld_draw:
