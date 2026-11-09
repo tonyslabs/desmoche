@@ -25,7 +25,7 @@ async def setup_game(rules=None):
     a, b = Fake("a"), Fake("b")
     for f in (a, b):
         await hub.connect(f.conn)
-    await hub.handle(a.conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, **(rules or {})}})
+    await hub.handle(a.conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, "window_secs": 0, "color_win": False, **(rules or {})}})
     code = a.last()["room"]["code"]
     await hub.handle(b.conn, {"t": "join", "code": code.lower()})
     await hub.handle(a.conn, {"t": "start"})
@@ -124,7 +124,7 @@ def test_vs_cpu_plays_a_full_game_and_never_persists():
         moves.clear(); finished.clear()
         hub = Hub(on_move=lambda *a: moves.append(a[2]), on_finish=lambda r: finished.append(r.code), bot_delay=0)
         a = Fake("a"); await hub.connect(a.conn)
-        await hub.handle(a.conn, {"t": "create", "bots": 2, "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}})
+        await hub.handle(a.conn, {"t": "create", "bots": 2, "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, "window_secs": 0, "color_win": False}})
         info = a.last()["room"]
         assert [m["name"] for m in info["members"]] == ["A", "Chele", "Cipote"] and info["members"][1]["bot"]
         await hub.handle(a.conn, {"t": "start"})
@@ -297,7 +297,7 @@ async def playing_room(n=3):
     fs = [Fake(x) for x in "abcd"[:n]]
     for f in fs:
         await hub.connect(f.conn)
-    await hub.handle(fs[0].conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}})
+    await hub.handle(fs[0].conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, "window_secs": 0, "color_win": False}})
     for f in fs[1:]:
         await hub.handle(f.conn, {"t": "join", "code": fs[0].last()["room"]["code"]})
     await hub.handle(fs[0].conn, {"t": "start"})
@@ -339,7 +339,7 @@ def test_keep_and_return_over_ws():
         hub = Hub(bot_delay=0)
         a, b = Fake("a"), Fake("b")
         await hub.connect(a.conn); await hub.connect(b.conn)
-        await hub.handle(a.conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False}})
+        await hub.handle(a.conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "window_secs": 0, "color_win": False}})
         await hub.handle(b.conn, {"t": "join", "code": a.last()["room"]["code"]})
         await hub.handle(a.conn, {"t": "start"})
         g = next(iter(hub.rooms.values())).game
@@ -387,7 +387,7 @@ def test_cpu_decides_keep_or_return_and_plays_full_games_with_new_rule():
 
 
 # ---------- ¿va doble? ----------
-FLAGS = {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}
+FLAGS = {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, "window_secs": 0, "color_win": False}
 
 
 async def stock_out_room(n=3, bots=0):
@@ -488,4 +488,133 @@ def test_cpu_rooms_only_humans_vote_and_leaving_voter_unblocks():
         assert room2.double["phase"] == "vote"
         await hub2.handle(y.conn, {"t": "leave"})  # el que faltaba por votar se va: se resuelve con lo que hay
         assert room2.double["phase"] == "done" and room2.stake == 2
+    run(go())
+
+
+# ---------- ventana del descarte, agarres y mano de un solo color ----------
+WFLAGS = {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "color_win": False}
+
+
+async def window_room(n=3, bots=0, secs=0.05, flags=None):
+    hub = Hub(bot_delay=0)
+    fs = [Fake(x) for x in "abc"[:n]]
+    for f in fs:
+        await hub.connect(f.conn)
+    await hub.handle(fs[0].conn, {"t": "create", "bots": bots, "rules": {**WFLAGS, "window_secs": secs, **(flags or {})}})
+    for f in fs[1:]:
+        await hub.handle(f.conn, {"t": "join", "code": fs[0].last()["room"]["code"]})
+    await hub.handle(fs[0].conn, {"t": "start"})
+    return hub, fs, next(iter(hub.rooms.values()))
+
+
+def test_window_blocks_stock_then_timer_closes_it_and_clients_get_the_countdown():
+    async def go():
+        hub, (a, b), room = await window_room(2, secs=0.15)
+        g = room.game
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        await hub.handle(a.conn, {"t": "return"})  # no me sirve: cae al descarte y se abre la ventana
+        st = b.last()["game"]
+        assert st["window_open"] is True and 0 < st["window_ms"] <= 150 and st["last_discarder"] == "a" and st["turn"] == "b"
+        await hub.handle(b.conn, {"t": "draw", "source": "stock"})
+        assert "espera" in b.last("error")["msg"]
+        await asyncio.sleep(0.3)  # vence la ventana
+        assert not g.window_open and b.last()["game"]["window_ms"] is None and b.last()["game"]["window_open"] is False
+        await hub.handle(b.conn, {"t": "draw", "source": "stock"})
+        assert b.last()["game"]["phase"] == "decide"
+    run(go())
+
+
+def test_out_of_turn_claim_over_ws_first_click_wins_and_cancels_the_timer():
+    async def go():
+        hub, (a, b, c), room = await window_room(3, secs=5)
+        g = room.game
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        await hub.handle(a.conn, {"t": "return"})
+        await hub.handle(c.conn, {"t": "draw", "source": "discard"})  # c agarra fuera de turno (le toca a b)
+        st = a.last()["game"]
+        assert st["turn"] == "c" and st["phase"] == "meld" and st["window_open"] is False
+        await hub.handle(b.conn, {"t": "draw", "source": "discard"})  # el que llega segundo ya no tiene carta ni ventana
+        assert b.last("error")
+        await hub.handle(a.conn, {"t": "draw", "source": "discard"})
+        assert a.last("error")
+        await hub.handle(c.conn, {"t": "return"})  # c no puede usarla: la regresa y se reabre la ventana
+        st = b.last()["game"]
+        assert st["window_open"] is True and st["last_discarder"] == "c" and st["turn"] == "a"  # sigue después de c
+        assert room.window_epoch == g.window_epoch  # temporizador nuevo para la ventana nueva
+    run(go())
+
+
+def test_cpu_claims_a_discard_that_completes_its_game_and_ignores_useless_ones():
+    async def go():
+        hub, (a,), room = await window_room(1, bots=1, secs=5, flags={"must_meld_draw": True})
+        g = room.game
+        cpu = g.players[1]
+        cpu.hand = cards("4S", "6S", "9H", "KC", "2D", "3C", "8D", "QH", "JD")
+        g.stock = cards("3D", "5S")  # a roba el 5S (arriba)
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        await hub.handle(a.conn, {"t": "return"})  # a suelta el 5S, que le sirve justo a la CPU
+        await hub.wait_bots(room)
+        assert any(Card_ids(m) == ["4S", "5S", "6S"] for m in cpu.melds)  # la CPU lo agarró fuera de turno y bajó la escalera
+        g2_hub, (b,), room2 = await window_room(1, bots=1, secs=5, flags={"must_meld_draw": True})
+        g2 = room2.game
+        g2.players[1].hand = cards("4C", "9H", "KC", "2D", "3C", "8D", "QH", "JD", "AS")
+        g2.stock = cards("3D", "5S")
+        await g2_hub.handle(b.conn, {"t": "draw", "source": "stock"})
+        await g2_hub.handle(b.conn, {"t": "return"})
+        await g2_hub.wait_bots(room2)
+        assert g2.window_open and g2.players[1].melds == [] and g2.discard == cards("5S")  # no le sirve: no se mueve
+    run(go())
+
+
+def Card_ids(meld):
+    return sorted(c.id for c in meld)
+
+
+def test_color_hand_win_or_play_over_ws_and_cpu_always_wins():
+    async def go():
+        hub, (a, b), room = await window_room(2, secs=0, flags={"color_win": True})
+        g = room.game
+        g.players[0].hand = cards("2H", "5H", "9H", "KH", "3D", "6D", "9D", "QD", "AD")
+        g.phase, g.color_pending = "color", {"a"}
+        await hub.handle(b.conn, {"t": "color_win"})
+        assert "un solo color" in b.last("error")["msg"]
+        await hub.handle(b.conn, {"t": "draw", "source": "stock"})
+        assert "un solo color" in b.last("error")["msg"]
+        await hub.handle(a.conn, {"t": "color_win"})
+        st = b.last()["game"]
+        assert st["phase"] == "over" and st["winner"] == "a" and st["end_reason"] == "color"
+        # "Jugarla": renuncia y se juega normal
+        hub2, (x, y), room2 = await window_room(2, secs=0, flags={"color_win": True})
+        g2 = room2.game
+        g2.players[0].hand = cards("2H", "5H", "9H", "KH", "3D", "6D", "9D", "QD", "AD")
+        g2.phase, g2.color_pending = "color", {"a"}
+        await hub2.handle(x.conn, {"t": "color_play"})
+        assert x.last()["game"]["phase"] == "draw" and x.last()["game"]["color_eligible"] is False
+        # la CPU con mano de un solo color canta Ganar sola
+        hub3, (z,), room3 = await window_room(1, bots=1, secs=0, flags={"color_win": True})
+        g3 = room3.game
+        g3.players[1].hand = cards("2S", "5S", "9S", "KS", "3C", "6C", "9C", "QC", "AC")
+        g3.phase, g3.color_pending = "color", {"cpu-1"}
+        await hub3._kick_bots(room3); await hub3.wait_bots(room3)
+        assert g3.phase == "over" and g3.winner == "cpu-1" and g3.end_reason == "color"
+    run(go())
+
+
+def test_room_rules_are_strictly_validated():
+    async def go():
+        hub = Hub(bot_delay=0)
+        a = Fake("a"); await hub.connect(a.conn)
+        bad = [{"hand_size": "9"}, {"hand_size": True}, {"hand_size": None}, {"window_secs": "9"}, {"window_secs": 31}, {"window_secs": -1},
+               {"window_secs": float("inf")}, {"window_secs": float("nan")}, {"to_dict": 1}, {"__class__": 1}, {"nope": 1}, {"dar_cambio": 1},
+               {"ace": 5}, {"ace": "x"}, {"max_run": 99}, "texto", [1]]
+        for rules in bad:
+            a.conn._stamps.clear()  # que el límite de mensajes por segundo no tape el error que se busca
+            n = len([m for m in a.msgs if m["t"] == "error"])
+            await hub.handle(a.conn, {"t": "create", "rules": rules})
+            errs = [m["msg"] for m in a.msgs if m["t"] == "error"]
+            assert len(errs) == n + 1 and "demasiados" not in errs[-1], rules
+            assert not hub.rooms
+        a.conn._stamps.clear()
+        await hub.handle(a.conn, {"t": "create", "rules": {"window_secs": 5, "dar_cambio": False, "hand_size": 9}})
+        assert a.last()["room"]["rules"]["window_secs"] == 5
     run(go())

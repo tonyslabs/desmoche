@@ -12,10 +12,7 @@ export function LobbyScreen() {
   const wide = width >= 900;
   const [code, setCode] = useState('');
   const [bots, setBots] = useState(1);
-  const [extend, setExtend] = useState(true);
-  const [cambio, setCambio] = useState(true);
   const isHost = !!(room && me && room.host === String(me.id));
-  const rules = { extend_others: extend, dar_cambio: cambio }; // el as siempre vale bajo y alto
 
   // Sala contra la CPU: al crearla se reparte sola.
   useEffect(() => {
@@ -53,22 +50,15 @@ export function LobbyScreen() {
             <ErrorBar msg={error} />
             {!room ? (
               <>
-                <Panel title="Reglas de la casa" tag="MESA">
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    <Chip label="Dar cambio" on={cambio} onPress={() => setCambio(!cambio)} small />
-                    <Chip label="Pegar a ajenos" on={extend} onPress={() => setExtend(!extend)} small />
-                  </View>
-                </Panel>
-
                 <Panel title="Contra la CPU" tag="SOLO">
                   <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12, alignItems: 'center' }}>
                     {[1, 2, 3].map(n => <Chip key={n} label={`${n} rival${n > 1 ? 'es' : ''}`} on={bots === n} onPress={() => setBots(n)} />)}
                   </View>
-                  <Btn label="Jugar contra la CPU" tone="cherry" onPress={() => send({ t: 'create', bots, rules })} />
+                  <Btn label="Jugar contra la CPU" tone="cherry" onPress={() => send({ t: 'create', bots })} />
                 </Panel>
 
                 <Panel title="Con amigos" tag="ONLINE">
-                  <Btn label="Crear sala" tone="ink" onPress={() => send({ t: 'create', rules })} />
+                  <Btn label="Crear sala" tone="ink" onPress={() => send({ t: 'create' })} />
                   <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 12, gap: 10 }}>
                     <View style={{ flex: 1, height: 2, backgroundColor: colors.ink, opacity: 0.2 }} />
                     <Text style={{ fontFamily: fonts.mono, fontSize: 11, color: colors.mute }}>O ENTRA CON CÓDIGO</Text>

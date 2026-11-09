@@ -128,6 +128,16 @@ def choose_draw(g: Game, p: Player) -> str:
     return "discard" if _usable(g, p, top) else "stock"
 
 
+def wants_claim(g: Game, p: Player) -> bool:
+    """¿Vale la pena agarrar fuera de turno la carta que acaba de caer al descarte? Solo si forma juego al instante."""
+    if p.passed or p.left or not g.discard or p.id == g.last_discarder or should_give_up(g):
+        return False
+    top = g.discard[-1]
+    if not g.rules.must_meld_draw:
+        return table_potential(p, [top], g.rules) > table_potential(p, [], g.rules)
+    return _usable(g, p, top)
+
+
 def keep_pending(g: Game, p: Player) -> bool:
     """Carta levantada del mazo: ¿me sirve? Solo si puedo bajar un juego que la incluya."""
     return g.pending is not None and _usable(g, p, g.pending)

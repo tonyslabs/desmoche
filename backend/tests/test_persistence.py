@@ -28,7 +28,7 @@ def test_win_is_persisted(monkeypatch):
             async def send(m): out.setdefault(uid, []).append(m)
             c = Conn(uid, uid, send); await hub.connect(c); return c
         a, b = await mk("1"), await mk("2")
-        await hub.handle(a, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}})
+        await hub.handle(a, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, "window_secs": 0, "color_win": False}})
         code = out["1"][-1]["room"]["code"]
         await hub.handle(b, {"t": "join", "code": code}); await hub.handle(a, {"t": "start"})
         g = next(iter(hub.rooms.values())).game
@@ -61,7 +61,7 @@ def test_nobody_wins_is_not_counted(monkeypatch):
             async def send(m): out.setdefault(uid, []).append(m)
             c = Conn(uid, uid, send); await hub.connect(c); return c
         a, b = await mk("1"), await mk("2")
-        await hub.handle(a, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}})
+        await hub.handle(a, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, "window_secs": 0, "color_win": False}})
         await hub.handle(b, {"t": "join", "code": out["1"][-1]["room"]["code"]}); await hub.handle(a, {"t": "start"})
         g = next(iter(hub.rooms.values())).game
         for _ in range(2):

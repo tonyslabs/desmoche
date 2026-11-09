@@ -19,6 +19,8 @@ export function GameScreen() {
   const [confirm, setConfirm] = useState<'pass' | 'abandon' | null>(null);
   const [showDeal, setShowDeal] = useState(false);
   const [order, setOrder] = useState<string[]>([]);
+  const [now, setNow] = useState(Date.now());
+  const deadline = React.useRef<number | null>(null);
 
   const mine = game?.players.find(p => p.id === String(me?.id));
   const handIds = mine?.hand ?? [];
@@ -46,6 +48,14 @@ export function GameScreen() {
     const pend = game?.pending;
     if (pend && game?.phase === 'meld') setSel(s => (s.includes(pend) ? s : [pend]));
   }, [game?.pending, game?.phase]);
+
+  // la ventana del descarte: el servidor manda cuántos ms quedan y aquí se cuenta hacia atrás
+  useEffect(() => { deadline.current = game?.window_ms != null ? Date.now() + game.window_ms : null; setNow(Date.now()); }, [game?.window_ms, game?.window_open]);
+  useEffect(() => {
+    if (!game?.window_open) return;
+    const t = setInterval(() => setNow(Date.now()), 150);
+    return () => clearInterval(t);
+  }, [game?.window_open]);
 
   const isMyTurn = game?.turn === String(me?.id);
   const name = (id: string) => room?.members.find(m => m.id === id)?.name ?? '?';
@@ -107,20 +117,47 @@ export function GameScreen() {
   const canPass = isMyTurn && game.phase === 'draw' && game.drawn === 0 && !iPassed && !over;
   const deciding = isMyTurn && game.phase === 'decide' && !over; // sacó del mazo: ¿le sirve?
   const melding = isMyTurn && game.phase === 'meld' && !over; // comprometido a bajar un juego con la carta levantada
-  const paying = isMyTurn && game.phase === 'play' && !over; // ya bajó: queda pagar (descartar)
+  const paying = isMyTurn && game.phase === 'play' && !over; // ya bajó: queda botar
   const myAct = melding || paying;
+  const windowOpen = game.window_open && !over;
+  const secsLeft = deadline.current ? Math.max(0, Math.ceil((deadline.current - now) / 1000)) : 0;
+  const winFrac = deadline.current && rules.window_secs ? Math.max(0, Math.min(1, (deadline.current - now) / (rules.window_secs * 1000))) : 0;
+  const canClaim = windowOpen && !iPassed && game.phase === 'draw' && mine.id !== game.last_discarder; // agarrar el descarte fuera de turno
+  const canTakeDiscard = canClaim || (isMyTurn && game.phase === 'draw' && !windowOpen && !iPassed);
+  const canDrawStock = isMyTurn && game.phase === 'draw' && !windowOpen && !iPassed;
+  const coloring = game.phase === 'color' && !over;
   const hint = over ? '' : swapping
     ? (mine.gave ? 'Diste tu cambio. Esperando a los demás…' : `Dar cambio: elige 1 carta para ${name(game.swap_to)}, a tu izquierda`)
+    : coloring ? (game.color_eligible ? '¡Tu mano es de un solo color! Elige Ganar o Jugarla' : 'Alguien tiene la mano de un solo color y está decidiendo…')
     : iPassed ? 'Pasaste: esperas a ver cómo termina la mano'
+    : windowOpen ? (canClaim ? `Revisa tu mano: toca el descarte si te sirve (${secsLeft}s)` : mine.id === game.last_discarder ? 'Soltaste la carta: los demás pueden agarrarla' : `Esperando (${secsLeft}s)…`)
     : !isMyTurn ? `Turno de ${name(game.turn)}…`
-    : game.phase === 'draw' ? (game.draws_left === 2 ? 'Abres la mano: robas dos cartas del mazo' : mine.hand_count > rules.hand_size ? 'Roba tu segunda carta' : rules.must_meld_draw ? 'Roba del mazo (decides si te sirve) o del descarte (si o si bajas un juego con esa carta)' : 'Roba del mazo o del descarte')
+    : game.phase === 'draw' ? (game.cycles_left === 2 ? 'Abres la mano: tienes dos robos del mazo' : rules.must_meld_draw ? 'Roba del mazo (decides si te sirve) o del descarte (si o si bajas un juego con esa carta)' : 'Roba del mazo o del descarte')
     : game.phase === 'decide' ? 'Sacaste del mazo: ¿te sirve?'
     : game.phase === 'meld' ? 'Baja un juego con la carta que levantaste, o regrésala al descarte'
-    : 'Baja lo que quieras y paga (descarta) para terminar';
+    : 'Baja lo que quieras y bota una carta para terminar';
 
   // ---- todos los botones de la mesa viven debajo del mazo ----
   const actions = over ? null : (
     <>
+      {windowOpen && (
+        <View style={{ alignItems: 'center', gap: 4, width: '100%' }}>
+          <Text style={{ fontFamily: fonts.display, fontSize: 30, color: colors.mustard, letterSpacing: -1, lineHeight: 30 }}>{secsLeft}</Text>
+          <View style={{ height: 5, width: '70%', backgroundColor: 'rgba(10,8,7,0.5)', borderRadius: 3, overflow: 'hidden' }}>
+            <View style={{ height: 5, width: `${winFrac * 100}%`, backgroundColor: canClaim ? colors.mustard : colors.mute }} />
+          </View>
+          <Mono color={colors.chalk} size={10}>{canClaim ? 'REVISEN SUS JUEGOS · TOCA EL DESCARTE SI TE SIRVE' : 'REVISEN SUS JUEGOS'}</Mono>
+        </View>
+      )}
+      {coloring && game.color_eligible && (
+        <>
+          <Mono color={colors.mustard} size={12}>¡Tu mano es de un solo color!</Mono>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Btn label="Ganar" tone="cherry" onPress={() => send({ t: 'color_win' })} style={{ paddingVertical: 9, paddingHorizontal: 18 }} />
+            <Btn label="Jugarla" tone="mustard" onPress={() => send({ t: 'color_play' })} style={{ paddingVertical: 9, paddingHorizontal: 18 }} />
+          </View>
+        </>
+      )}
       {swapping && !mine.gave && (
         <Btn label={`Dar cambio a ${name(game.swap_to)}`} tone="cherry" disabled={selHand.length !== 1} onPress={() => { send({ t: 'give', card: selHand[0] }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
       )}
@@ -139,7 +176,7 @@ export function GameScreen() {
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
             <Btn label={selTable.length ? 'Desmochar / armar' : 'Bajar juego'} tone="cherry" disabled={!plan.okNew} onPress={() => { send({ t: 'arrange', melds: plan.arrangeNew }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
             {melding && <Btn label="Regresar al descarte" tone="mustard" onPress={() => { setSel([]); send({ t: 'return' }); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />}
-            {paying && <Btn label="Descartar" tone="mustard" disabled={!(selHand.length === 1 && selTable.length === 0)} onPress={() => { send({ t: 'discard', card: selHand[0] }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />}
+            {paying && <Btn label="Botar" tone="mustard" disabled={!(selHand.length === 1 && selTable.length === 0)} onPress={() => { send({ t: 'discard', card: selHand[0] }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />}
           </View>
           {mine.melds.length > 0 && selHand.length > 0 && selTable.length === 0 && (
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
@@ -190,12 +227,12 @@ export function GameScreen() {
           center={
             <View style={{ flexDirection: 'row', gap: 18, alignItems: 'flex-start', justifyContent: 'center' }}>
               <View style={{ alignItems: 'center' }}>
-                <PlayingCard id={null} faceDown scale={cs} onPress={isMyTurn && game.phase === 'draw' ? () => draw('stock') : undefined} dim={!(isMyTurn && game.phase === 'draw')} />
+                <PlayingCard id={null} faceDown scale={cs} onPress={canDrawStock ? () => draw('stock') : undefined} dim={!canDrawStock} />
                 <Mono color={colors.mustard} size={11}>mazo {game.stock}</Mono>
               </View>
               <View style={{ alignItems: 'center' }}>
                 {game.discard_top ? (
-                  <PlayingCard id={game.discard_top} scale={cs} onPress={isMyTurn && game.phase === 'draw' ? () => draw('discard') : undefined} />
+                  <PlayingCard id={game.discard_top} scale={cs} selected={canClaim} onPress={canTakeDiscard ? () => draw('discard') : undefined} />
                 ) : (
                   <View style={{ width: 64 * cs, height: 92 * cs, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.mustard, opacity: 0.45, borderRadius: 6 * cs, alignItems: 'center', justifyContent: 'center' }}>
                     <Mono color={colors.mustard} size={9}>vacío</Mono>
@@ -277,9 +314,9 @@ export function GameScreen() {
       {over && (
         <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,17,15,0.92)', alignItems: 'center', justifyContent: 'center', padding: space.l, zIndex: 40 }}>
           <Text style={{ fontFamily: fonts.display, fontSize: 48, color: colors.mustard, textAlign: 'center', letterSpacing: -1 }}>
-            {game.winner === mine.id ? '¡Desmochaste!' : game.winner ? `Ganó ${name(game.winner)}` : game.end_reason === 'stock_out' ? 'Se acabó el mazo' : 'Nadie ganó'}
+            {game.winner === mine.id ? (game.end_reason === 'color' ? '¡Ganaste de un solo color!' : '¡Desmochaste!') : game.winner ? `Ganó ${name(game.winner)}` : game.end_reason === 'stock_out' ? 'Se acabó el mazo' : 'Nadie ganó'}
           </Text>
-          <Mono>{game.winner ? `${rules.win_cards} cartas abajo${game.stake > 1 ? ` · vale ×${game.stake}` : ''}` : game.end_reason === 'stock_out' ? 'Nadie ganó esta mano' : 'Todos pasaron o se fueron · no cuenta para nadie'}</Mono>
+          <Mono>{game.winner ? `${game.end_reason === 'color' ? 'Mano de un solo color' : `${rules.win_cards} cartas abajo`}${game.stake > 1 ? ` · vale ×${game.stake}` : ''}` : game.end_reason === 'stock_out' ? 'Nadie ganó esta mano' : 'Todos pasaron o se fueron · no cuenta para nadie'}</Mono>
           {game.winner && iPassed && <Mono color={colors.mute}>Pasaste en esta mano</Mono>}
 
           {/* se acabó el mazo y nadie ganó: ¿va doble? */}

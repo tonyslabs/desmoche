@@ -5,7 +5,7 @@ from app.engine.game import Game, Rules
 
 def game(**kw):
     kw.setdefault("reshuffle_discard", True)  # estos tests ejercitan el rebarajado del descarte
-    g = Game.new(["a", "b"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False, **kw), seed=1)
+    g = Game.new(["a", "b"], Rules(window_secs=0, color_win=False, must_meld_draw=False, first_draws_twice=False, dar_cambio=False, **kw), seed=1)
     g.stock, g.discard = cards("3C", "4C", "5C"), cards("2S")
     return g
 

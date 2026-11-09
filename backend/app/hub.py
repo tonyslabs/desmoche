@@ -4,6 +4,8 @@ hace el motor; aquí solo se autoriza quién puede pedir qué."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import random
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -55,6 +57,8 @@ class Room:
     # Ceremonia previa: None | {"phase": "vote"|"tie"|"shuffle", "votes": {uid: cand}, "tied": [ids], "shuffler": uid|None, "shuffles": int}
     pre: dict | None = None
     last_shuffler: str | None = None  # quien barajó la mano anterior (rota en las revanchas)
+    window_epoch: int = -1  # última ventana de descarte para la que ya hay temporizador
+    window_deadline: float | None = None  # time.monotonic() en que cierra la ventana actual
     stake: int = 1  # valor de la próxima mano (sube a 2, 4… cuando "va doble")
     # tras una mano que acaba sin ganador por mazo agotado: {"phase": "vote"|"tie"|"done", "votes": {uid: bool}, "result": bool|None}
     double: dict | None = None
@@ -77,19 +81,32 @@ def _cards(ids: object) -> list[Card]:
 
 
 def _rules(raw: object) -> Rules:
+    """Reglas que manda el cliente al crear sala: solo campos de `Rules`, con su tipo exacto y dentro de rango."""
     if raw in (None, {}):
         return Rules()
     if not isinstance(raw, dict):
         raise ProtocolError("reglas inválidas")
     base = Rules()
+    fields = {f.name for f in dataclasses.fields(Rules)}
     for k, v in raw.items():
-        if not hasattr(base, k) or isinstance(getattr(base, k), bool) != isinstance(v, bool):
-            raise ProtocolError(f"regla desconocida o con tipo erróneo: {k}")
+        if k not in fields:
+            raise ProtocolError(f"regla desconocida: {k}")
+        default = getattr(base, k)
+        if isinstance(default, bool):
+            ok = isinstance(v, bool)
+        elif isinstance(default, (int, float)):
+            ok = isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) != float("inf")
+        else:
+            ok = isinstance(v, str)
+        if not ok:
+            raise ProtocolError(f"regla con tipo erróneo: {k}")
         if k == "ace" and v not in ("low", "high", "both"):
             raise ProtocolError("ace debe ser low, high o both")
         setattr(base, k, v)
-    if not (3 <= base.hand_size <= 12 and 3 <= base.win_cards <= 20 and 3 <= base.min_meld <= 4):
+    if not (3 <= base.hand_size <= 12 and 3 <= base.win_cards <= 20 and 3 <= base.min_meld <= 4 and 3 <= base.max_run <= 13):
         raise ProtocolError("reglas fuera de rango")
+    if not 0 <= base.window_secs <= 30:
+        raise ProtocolError("window_secs debe estar entre 0 y 30")
     return base
 
 
@@ -241,6 +258,12 @@ class Hub:
             extra = _cards(msg.get("cards"))
             g.extend_other(uid, msg["owner"], idx, extra)
             payload = {"owner": msg["owner"], "index": idx, "cards": [c.id for c in extra]}
+        elif t == "color_win":
+            g.color_win(uid)
+            payload = {}
+        elif t == "color_play":
+            g.color_play(uid)
+            payload = {}
         elif t == "keep":
             g.keep_card(uid)
             payload = {}
@@ -267,7 +290,30 @@ class Hub:
             if self.on_finish:
                 self.on_finish(room)
             self._after_hand(room)
+        self._arm_window(room)
         await self._broadcast(room)
+
+    # ---------- ventana del descarte ----------
+    def _arm_window(self, room: Room) -> None:
+        """Si se abrió una ventana nueva, arranca su cuenta regresiva en el servidor."""
+        g = room.game
+        if not g or not g.window_open or room.window_epoch == g.window_epoch:
+            return
+        room.window_epoch = g.window_epoch
+        secs = g.rules.window_secs
+        room.window_deadline = time.monotonic() + secs
+        asyncio.create_task(self._window_timer(room, g.window_epoch, secs))
+
+    async def _window_timer(self, room: Room, epoch: int, secs: float) -> None:
+        await asyncio.sleep(secs)
+        async with room.lock:
+            g = room.game
+            if self.rooms.get(room.code) is not room or not g or not g.window_open or g.window_epoch != epoch:
+                return  # alguien agarró la carta o la mano cambió: este temporizador ya no vale
+            g.close_window()
+            room.window_deadline = None
+            await self._broadcast(room)
+        await self._kick_bots(room)
 
     # ---------- ceremonia previa: quién baraja ----------
     def _deal(self, room: Room, shuffler: str | None) -> None:
@@ -462,7 +508,15 @@ class Hub:
             return False
         if g.phase == "swap":
             return any(b not in g.given for b in room.bots)
+        if g.phase == "color":
+            return any(b in g.color_pending for b in room.bots)
+        if g.window_open:  # con la ventana abierta solo se mueve la CPU que quiera agarrar la carta
+            return any(self._bot_claims(g, b) for b in room.bots)
         return g.current.id in room.bots
+
+    @staticmethod
+    def _bot_claims(g: Game, bid: str) -> bool:
+        return g.phase == "draw" and ai.wants_claim(g, g._player(bid))
 
     async def _kick_bots(self, room: Room) -> None:
         if self._bots_pending(room) and not (room.bot_task and not room.bot_task.done()):
@@ -475,7 +529,9 @@ class Hub:
 
     async def _bot_loop(self, room: Room) -> None:
         while self.rooms.get(room.code) is room and self._bots_pending(room):
-            await asyncio.sleep(self.bot_delay)
+            # agarrar fuera de turno se hace con reflejos humanos (2 a 5 veces la pausa normal); sin tomar el lock
+            react = random.uniform(2.0, 5.0) if (room.game and room.game.window_open) else 1.0
+            await asyncio.sleep(self.bot_delay * react)
             async with room.lock:
                 if not self._bots_pending(room):
                     break
@@ -492,6 +548,12 @@ class Hub:
             return await self._pre_action(room, pre["shuffler"], "deal", {})
         g = room.game
         assert g is not None
+        if g.phase == "color":  # la CPU con mano de un solo color siempre canta "Ganar"
+            bid = next(b for b in room.bots if b in g.color_pending)
+            return await self._game_action(room, bid, "color_win", {})
+        if g.window_open:
+            bid = next(b for b in room.bots if self._bot_claims(g, b))
+            return await self._game_action(room, bid, "draw", {"source": "discard"})
         if g.phase == "swap":
             bid = next(b for b in room.bots if b not in g.given)
             card = ai.choose_discard(g._player(bid))
@@ -519,7 +581,12 @@ class Hub:
         if room.pre or g is None or g.phase == "over":
             return
         try:
-            if g.phase == "draw":
+            if g.window_open:  # un agarre falló: se cierra la ventana para no trabar la mesa
+                g.close_window()
+            elif g.phase == "color":
+                bid = next(b for b in room.bots if b in g.color_pending)
+                await self._game_action(room, bid, "color_play", {})
+            elif g.phase == "draw":
                 await self._game_action(room, g.current.id, "pass", {})
             elif g.phase in ("decide", "meld"):
                 await self._game_action(room, g.current.id, "return", {})
@@ -563,8 +630,11 @@ class Hub:
             c = self.conns.get(uid)
             if not c or uid in room.left:
                 continue
-            msg = {"t": "state", "room": self.room_info(room),
-                   "game": room.game.view_for(uid) if room.game else None}
+            game = room.game.view_for(uid) if room.game else None
+            if game is not None:  # milisegundos que quedan de la ventana (el reloj del cliente arranca de aquí)
+                game["window_ms"] = (max(0, int((room.window_deadline - time.monotonic()) * 1000))
+                                     if room.game.window_open and room.window_deadline else None)
+            msg = {"t": "state", "room": self.room_info(room), "game": game}
             try:
                 await c.send(msg)
             except Exception:

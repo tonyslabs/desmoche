@@ -31,7 +31,7 @@ def test_runs():
 
 
 def mk(hands, top="2S", stock=("3C", "4C", "5C"), rules=None):
-    g = Game.new(["a", "b"], rules or Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=1)
+    g = Game.new(["a", "b"], rules or Rules(window_secs=0, color_win=False, must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=1)
     for p, h in zip(g.players, hands):
         p.hand = cards(*h)
     g.stock = cards(*stock)
@@ -108,14 +108,14 @@ def test_extend_other():
 
 
 def test_view_hides_other_hands():
-    g = Game.new(["a", "b"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=3)
+    g = Game.new(["a", "b"], Rules(window_secs=0, color_win=False, must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=3)
     v = g.view_for("a")
     assert v["players"][0]["hand"] is not None and v["players"][1]["hand"] is None
     assert v["players"][1]["hand_count"] == 9
 
 
 def test_stock_reshuffle():
-    g = mk([["KD"], ["3S"]], stock=(), rules=Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False, reshuffle_discard=True))
+    g = mk([["KD"], ["3S"]], stock=(), rules=Rules(window_secs=0, color_win=False, must_meld_draw=False, first_draws_twice=False, dar_cambio=False, reshuffle_discard=True))
     g.discard = cards("2S", "3S", "4S")
     c = g.draw_stock("a")
     assert g.discard == cards("4S") and c in cards("2S", "3S")
@@ -125,7 +125,7 @@ def test_full_random_games_stay_consistent():
     import random
 
     for seed in range(200):
-        g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=seed)
+        g = Game.new(["a", "b", "c"], Rules(window_secs=0, color_win=False, must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=seed)
         rng = random.Random(seed)
         for _ in range(300):
             if g.phase == "over":
@@ -139,7 +139,7 @@ def test_full_random_games_stay_consistent():
 
 # ---------- Pasar ----------
 def mk3(top="2S"):
-    g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=1)
+    g = Game.new(["a", "b", "c"], Rules(window_secs=0, color_win=False, must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=1)
     for p in g.players:
         p.hand = cards("KS", "QD", "2H")
     g.stock = cards("3C", "4C", "5C", "6C", "7C")
@@ -248,7 +248,7 @@ def test_dar_cambio_validations_and_two_players():
 
 
 def test_dar_cambio_can_be_disabled():
-    assert Game.new(["a", "b"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False)).phase == "draw"
+    assert Game.new(["a", "b"], Rules(window_secs=0, color_win=False, must_meld_draw=False, first_draws_twice=False, dar_cambio=False)).phase == "draw"
 
 
 def test_cannot_pass_during_swap():
@@ -258,31 +258,30 @@ def test_cannot_pass_during_swap():
 
 
 # ---------- quien abre la mano ----------
-def test_first_player_is_next_after_shuffler_and_draws_twice():
-    g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, dar_cambio=False), first=2)  # c abre
-    assert g.current.id == "c" and g.phase == "draw" and g.draws_left == 2
+def test_first_player_is_next_after_shuffler_and_has_two_cycles():
+    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False, window_secs=0, color_win=False), first=2)  # c abre
+    assert g.current.id == "c" and g.phase == "draw" and g.cycles_left == 2 and g.draws_left == 2
     assert g.discard == []  # la mesa arranca SIN descarte
     with pytest.raises(RuleError, match="no hay descarte"):
         g.draw_discard("c")
     g.stock = cards("3C", "4C", "5C", "6C")
     g.draw_stock("c")
-    assert g.phase == "draw" and g.draws_left == 1 and len(g.players[2].hand) == 10  # aún le toca otra
-    with pytest.raises(RuleError, match="ya robaste"):
-        g.pass_turn("c")  # no puede pasar a mitad de sus robos
-    g.draw_stock("c")  # la segunda también del mazo: aún no hay descarte
-    assert g.phase == "play" and len(g.players[2].hand) == 11
-    first_discard = g.players[2].hand[0]
-    g.discard_card("c", first_discard)  # su descarte es el primero de la mesa
-    assert g.discard == [first_discard] and g.current.id == "a" and g.draws_left == 1  # el siguiente roba una sola
+    assert g.phase == "decide"  # el robo de apertura también pregunta si sirve
+    g.return_card("c")  # no me sirve: es el primer descarte de la mesa
+    assert g.discard == cards("6C") and g.current.id == "c" and g.phase == "draw" and g.cycles_left == 1  # aún le toca el segundo robo
+    g.draw_stock("c")
+    assert g.phase == "decide"
+    g.return_card("c")  # no sirve: ahora sí pasa a la vuelta normal
+    assert g.current.id == "a" and g.cycles_left == 1 and g.discard == cards("6C", "5C")
 
 
 def test_table_starts_with_full_stock_and_no_discard():
-    g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, dar_cambio=False), seed=1)
+    g = Game.new(["a", "b", "c"], Rules(window_secs=0, color_win=False, must_meld_draw=False, dar_cambio=False), seed=1)
     assert len(g.stock) == 52 - 27 and g.discard == [] and g.view_for("a")["discard_top"] is None
 
 
 def test_first_draws_twice_can_be_disabled_and_first_wraps():
-    g = Game.new(["a", "b"], Rules(must_meld_draw=False, dar_cambio=False, first_draws_twice=False), first=5)
+    g = Game.new(["a", "b"], Rules(window_secs=0, color_win=False, must_meld_draw=False, dar_cambio=False, first_draws_twice=False), first=5)
     assert g.current.id == "b" and g.draws_left == 1
 
 
@@ -414,14 +413,13 @@ def test_pending_card_can_be_pasted_on_someone_elses_meld():
     assert g.phase == "play" and len(g.players[1].melds[0]) == 4
 
 
-def test_opening_turn_draws_are_free_and_flag_off_restores_old_flow():
-    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), first=1)  # b abre y roba dos sin que se le pregunte
-    g.draw_stock("b"); assert g.phase == "draw" and g.pending is None
-    g.draw_stock("b"); assert g.phase == "play" and g.pending is None
+def test_flag_off_restores_plain_draw_and_botar_ends_the_cycle():
     g2 = mkp(["KS", "QD", "2H"], ["3C", "4C", "5C"])
     g2.rules.must_meld_draw = False
     g2.draw_stock("a")
     assert g2.phase == "play" and g2.pending is None
+    g2.discard_card("a", Card.parse("KS"))  # botar
+    assert g2.current.id == "b" and g2.discard == cards("KS")
 
 
 def test_winning_with_the_card_you_just_took():
@@ -473,3 +471,151 @@ def test_reshuffle_flag_keeps_the_old_behavior_and_other_end_reasons():
 def test_stake_travels_with_the_game():
     g = Game.new(["a", "b"], Rules(dar_cambio=False), stake=4)
     assert g.stake == 4 and g.view_for("a")["stake"] == 4
+
+
+# ---------- ventana de 9 s tras cada carta al descarte ----------
+def mkw(hands, stock, discard=(), first=0, **kw):
+    n = len(hands)
+    g = Game.new([f"p{i}" for i in range(n)], Rules(dar_cambio=False, first_draws_twice=False, color_win=False, **kw), seed=1, first=first)
+    for p, h in zip(g.players, hands):
+        p.hand = cards(*h)
+    g.stock, g.discard = cards(*stock), cards(*discard)
+    return g
+
+
+def test_discarding_opens_window_that_blocks_stock_but_not_the_discard_claim():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"], ["3S", "9H", "JD"]], ["3C", "4D", "AC"], window_secs=9)
+    g.draw_stock("p0"); g.return_card("p0")  # no me sirve
+    assert g.window_open and g.discard == cards("AC") and g.last_discarder == "p0" and g.current.id == "p1"
+    with pytest.raises(RuleError, match="espera"):
+        g.draw_stock("p1")  # ni a quien le toca le dejan robar mientras corre la ventana
+    with pytest.raises(RuleError, match="soltaste"):
+        g.draw_discard("p0")  # quien la soltó no la recoge
+    g.close_window()
+    assert not g.window_open
+    g.draw_stock("p1")  # pasada la ventana, el turno sigue normal
+    assert g.phase == "decide" and g.current.id == "p1"
+
+
+def test_anyone_can_claim_out_of_turn_first_wins_and_turn_jumps():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"], ["4S", "6S", "9H"]], ["3C", "4D", "5S"], window_secs=9)
+    g.draw_stock("p0"); g.return_card("p0")  # cae el 5S
+    assert g.current.id == "p1"
+    g.draw_discard("p2")  # p2 (no le toca) agarra el 5S: es la carta que le faltaba para 4S-5S-6S
+    assert g.current.id == "p2" and g.phase == "meld" and g.pending == Card.parse("5S") and not g.window_open
+    with pytest.raises(RuleError):
+        g.draw_discard("p1")  # el segundo en tocar llega tarde: la carta ya no está
+    g.arrange("p2", [cards("4S", "5S", "6S")])
+    assert g.phase == "play"
+    g.discard_card("p2", Card.parse("9H"))  # botar
+    assert g.window_open and g.last_discarder == "p2"
+    assert g.current.id == "p0"  # sigue la vuelta DESPUÉS de quien agarró (p2 -> p0)
+
+
+def test_claim_then_return_reopens_the_window_and_passes_to_next_after_claimer():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"], ["3S", "9H", "JD"]], ["3C", "4D", "AC"], window_secs=9)
+    g.draw_stock("p0"); g.return_card("p0")
+    g.draw_discard("p2")  # p2 agarra la carta (AC) fuera de turno
+    g.return_card("p2")  # y no le sirve: la regresa -> los 9 s empiezan de nuevo
+    assert g.window_open and g.discard == cards("AC") and g.last_discarder == "p2" and g.current.id == "p0"
+    with pytest.raises(RuleError, match="soltaste"):
+        g.draw_discard("p2")  # no la puede volver a agarrar él mismo
+    g.draw_discard("p1")  # otro sí puede
+    assert g.current.id == "p1" and g.phase == "meld"
+
+
+def test_claim_cancels_the_openers_second_cycle_and_passed_players_cannot_claim():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"], ["3S", "9H", "JD"]], ["3C", "4D", "AC"], window_secs=9, first=0)
+    g.cycles_left = 2  # p0 abre con dos ciclos
+    g.draw_stock("p0"); g.return_card("p0")
+    assert g.current.id == "p0" and g.cycles_left == 1 and g.window_open  # le falta el segundo robo, pero hay ventana
+    g.players[2].passed = True
+    with pytest.raises(RuleError, match="ya pasaste"):
+        g.draw_discard("p2")
+    g.draw_discard("p1")  # p1 agarra: el segundo robo de p0 se pierde
+    assert g.current.id == "p1" and g.cycles_left == 1
+    g.return_card("p1")
+    assert g.current.id == "p2" or g.current.id == "p0"  # sigue después de p1 (p2 pasó, así que p0)
+    assert g.current.id == "p0"
+
+
+def test_window_disabled_and_closed_on_game_over():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"]], ["3C", "4D", "AC"], window_secs=0)
+    g.draw_stock("p0"); g.return_card("p0")
+    assert not g.window_open and g.current.id == "p1"
+    g.draw_stock("p1")  # sin ventana se roba de inmediato
+    g2 = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"]], ["AC"], window_secs=9)
+    g2.draw_stock("p0"); g2.return_card("p0")  # se acaba el mazo: la mano termina y no queda ventana abierta
+    assert g2.phase == "over" and g2.end_reason == "stock_out" and not g2.window_open
+
+
+def test_view_exposes_window_and_cycles():
+    g = mkw([["KS", "QD", "2H"], ["4C", "6C", "KD"]], ["3C", "4D", "AC"], window_secs=9)
+    g.draw_stock("p0"); g.return_card("p0")
+    v = g.view_for("p1")
+    assert v["window_open"] is True and v["last_discarder"] == "p0" and v["cycles_left"] == 1
+
+
+# ---------- mano de un solo color ----------
+RED = ["2H", "5H", "9H", "KH", "3D", "6D", "9D", "QD", "AD"]
+BLACK = ["2S", "5S", "9S", "KS", "3C", "6C", "9C", "QC", "AC"]
+MIXED = ["2H", "5S", "9H", "KS", "3D", "6C", "9D", "QC", "AD"]
+
+
+def test_one_color_hand_offers_win_or_play_after_the_swap():
+    g = Game.new(["a", "b"], Rules(dar_cambio=False, window_secs=0), seed=1)
+    assert Game._one_color(cards(*RED)) and Game._one_color(cards(*BLACK)) and not Game._one_color(cards(*MIXED))
+    g2 = Game.new(["a", "b"], Rules(dar_cambio=False, window_secs=0), seed=2)
+    g2.players[0].hand = cards(*RED); g2.players[1].hand = cards(*MIXED)
+    g2._start_play()
+    assert g2.phase == "color" and g2.color_pending == {"a"} and g2.view_for("a")["color_eligible"] and not g2.view_for("b")["color_eligible"]
+    with pytest.raises(RuleError, match="un solo color"):
+        g2.draw_stock("a")  # no se juega hasta decidir
+    with pytest.raises(RuleError):
+        g2.color_win("b")  # el otro no tiene derecho
+    g2.color_win("a")  # Ganar: gane directo
+    assert g2.phase == "over" and g2.winner == "a" and g2.end_reason == "color"
+
+
+def test_play_it_continues_normally_and_first_to_win_takes_it_when_both_eligible():
+    g = Game.new(["a", "b"], Rules(dar_cambio=False, window_secs=0), seed=2, first=1)
+    g.players[0].hand = cards(*RED); g.players[1].hand = cards(*BLACK)
+    g._start_play()
+    assert g.color_pending == {"a", "b"}
+    g.color_play("a")  # a renuncia y la juega
+    assert g.phase == "color" and g.color_pending == {"b"}
+    g.color_play("b")
+    assert g.phase == "draw" and g.current.id == "b" and g.cycles_left == 2  # abre b, como estaba previsto
+    h = Game.new(["a", "b"], Rules(dar_cambio=False, window_secs=0), seed=2)
+    h.players[0].hand = cards(*RED); h.players[1].hand = cards(*BLACK)
+    h._start_play()
+    h.color_win("b")  # el primero que lo pide gana; el otro llega tarde
+    assert h.winner == "b"
+    with pytest.raises(RuleError):
+        h.color_win("a")
+
+
+def test_color_check_runs_after_dar_cambio_and_can_be_disabled():
+    g = Game.new(["a", "b"], Rules(window_secs=0), seed=3, first=0)
+    g.players[0].hand = cards(*RED)
+    g.players[1].hand = cards("2S", "5S", "9S", "KS", "3C", "6C", "9C", "QC", "AH")
+    g.give_change("a", Card.parse("2H"))  # a da una roja
+    assert g.phase == "swap"  # el chequeo es DESPUÉS del cambio, no antes
+    g.give_change("b", Card.parse("AH"))  # b da su única roja y recibe la 2H de a
+    # a recibió la AH (roja): sigue toda roja -> tiene derecho; b quedó mezclada
+    assert g.phase == "color" and g.color_pending == {"a"}
+    g.color_play("a")
+    assert g.phase == "draw" and g.current.id == "a"
+    h = Game.new(["a", "b"], Rules(dar_cambio=False, window_secs=0, color_win=False), seed=3)
+    h.players[0].hand = cards(*RED)
+    h._start_play()
+    assert h.phase == "draw"  # con la regla apagada no se ofrece nada
+
+
+def test_abandoning_during_color_decision_unblocks_the_table():
+    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False, window_secs=0), seed=2)
+    g.players[0].hand = cards(*RED)
+    g._start_play()
+    assert g.phase == "color"
+    g.abandon("a")  # el único con derecho se va: la mesa no se queda esperando
+    assert g.phase == "draw" and g.current.id in ("b", "c") and g.players[0].left and not g.color_pending
