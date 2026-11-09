@@ -4,6 +4,7 @@ import { Btn, Chip, ErrorBar, Mono } from '../components/ui';
 import { PlayingCard } from '../components/PlayingCard';
 import { DealAnimation } from '../components/DealAnimation';
 import { Halftone } from '../components/Halftone';
+import { CountdownRing } from '../components/CountdownRing';
 import { RoundTable } from '../components/RoundTable';
 import { PreGame } from './PreGame';
 import { isMeld, parseCard, sortHand } from '../rules';
@@ -53,7 +54,7 @@ export function GameScreen() {
   useEffect(() => { deadline.current = game?.window_ms != null ? Date.now() + game.window_ms : null; setNow(Date.now()); }, [game?.window_ms, game?.window_open]);
   useEffect(() => {
     if (!game?.window_open) return;
-    const t = setInterval(() => setNow(Date.now()), 150);
+    const t = setInterval(() => setNow(Date.now()), 80);
     return () => clearInterval(t);
   }, [game?.window_open]);
 
@@ -141,12 +142,9 @@ export function GameScreen() {
   const actions = over ? null : (
     <>
       {windowOpen && (
-        <View style={{ alignItems: 'center', gap: 4, width: '100%' }}>
-          <Text style={{ fontFamily: fonts.display, fontSize: 30, color: colors.mustard, letterSpacing: -1, lineHeight: 30 }}>{secsLeft}</Text>
-          <View style={{ height: 5, width: '70%', backgroundColor: 'rgba(10,8,7,0.5)', borderRadius: 3, overflow: 'hidden' }}>
-            <View style={{ height: 5, width: `${winFrac * 100}%`, backgroundColor: canClaim ? colors.mustard : colors.mute }} />
-          </View>
-          <Mono color={colors.chalk} size={10}>{canClaim ? 'REVISEN SUS JUEGOS · TOCA EL DESCARTE SI TE SIRVE' : 'REVISEN SUS JUEGOS'}</Mono>
+        <View style={{ alignItems: 'center', gap: 6 }}>
+          <CountdownRing secsLeft={secsLeft} frac={winFrac} active={canClaim} />
+          <Mono color={canClaim ? colors.mustard : colors.chalk} size={10}>{canClaim ? 'TOCA EL DESCARTE SI TE SIRVE' : 'REVISEN SUS JUEGOS'}</Mono>
         </View>
       )}
       {coloring && game.color_eligible && (

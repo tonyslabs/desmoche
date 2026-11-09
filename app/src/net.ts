@@ -1,6 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000').replace(/\/$/, '');
+// Web en un dominio real: el API vive en el mismo origen (nginx lo reenvía). En local, el backend de desarrollo.
+// Nativo (APK): EXPO_PUBLIC_API_URL fijado al compilar.
+const isWebHost = typeof window !== 'undefined' && !!window.location && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1';
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? (isWebHost ? window.location.origin : 'http://localhost:8000')).replace(/\/$/, '');
 export const WS_URL = API_URL.replace(/^http/, 'ws') + '/ws';
 
 const KEY = 'desmoche.tokens';

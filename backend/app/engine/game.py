@@ -37,7 +37,7 @@ class Rules:
     first_draws_twice: bool = True  # quien abre la mano roba dos cartas en su primer turno
     shuffle_ceremony: bool = True  # votación de quién baraja + barajada antes de repartir (la aplica la sala)
     must_meld_draw: bool = True  # la carta que levantas (mazo o descarte) debe entrar en un juego que bajas, o se regresa
-    window_secs: float = 9.0  # ventana tras cada carta al descarte para verificar juegos / agarrarla (0 = sin ventana)
+    window_secs: float = 7.0  # ventana tras cada carta al descarte para verificar juegos / agarrarla (0 = sin ventana)
     color_win: bool = True  # mano de un solo color tras el cambio: se puede "Ganar" directo o "Jugarla"
 
     def to_dict(self) -> dict:

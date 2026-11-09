@@ -40,7 +40,7 @@ export function Chip({ label, on, onPress, small, dark }: { label: string; on: b
   const border = dark ? (on ? colors.ink : colors.paper) : colors.ink;
   const fg = dark ? (on ? colors.ink : colors.paper) : on ? colors.mustard : colors.ink;
   return (
-    <Pressable onPress={onPress} style={[s.chip, { backgroundColor: bg, borderColor: border }, small && { paddingVertical: 5, paddingHorizontal: 9 }]}>
+    <Pressable onPress={onPress} style={[s.chip, { backgroundColor: bg, borderColor: border }, small && { paddingVertical: 5, paddingHorizontal: 10, minHeight: 34 }]}>
       <Text style={[s.chipText, { color: fg }, small && { fontSize: 11 }]}>{on ? '✓ ' : ''}{label}</Text>
     </Pressable>
   );
@@ -60,10 +60,10 @@ export function Panel({ title, tag, children }: { title: string; tag?: string; c
 }
 
 const s = StyleSheet.create({
-  chip: { paddingVertical: 8, paddingHorizontal: 12, borderWidth: 2, borderRadius: radius.s },
+  chip: { paddingVertical: 8, paddingHorizontal: 12, minHeight: 40, borderWidth: 2, borderRadius: radius.s, justifyContent: 'center' },
   chipText: { fontFamily: fonts.monoBold, fontSize: 12, letterSpacing: 0.5 },
   panel: { backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.ink, padding: space.m, borderRadius: radius.s },
-  btn: { paddingVertical: 12, paddingHorizontal: 18, borderWidth: 2, borderRadius: radius.s, alignItems: 'center' },
+  btn: { paddingVertical: 12, paddingHorizontal: 18, minHeight: 40, borderWidth: 2, borderRadius: radius.s, alignItems: 'center', justifyContent: 'center' },
   btnText: { fontFamily: fonts.monoBold, fontSize: 14, letterSpacing: 1 },
   label: { fontFamily: fonts.mono, fontSize: 11, color: colors.mustard, marginBottom: 4, letterSpacing: 1 },
   input: { fontFamily: fonts.mono, fontSize: 16, color: colors.ink, backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.ink, borderRadius: radius.s, paddingHorizontal: 12, paddingVertical: 10 },
