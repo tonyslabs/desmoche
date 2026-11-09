@@ -31,7 +31,7 @@ def test_runs():
 
 
 def mk(hands, top="2S", stock=("3C", "4C", "5C"), rules=None):
-    g = Game.new(["a", "b"], rules or Rules(first_draws_twice=False, dar_cambio=False), seed=1)
+    g = Game.new(["a", "b"], rules or Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=1)
     for p, h in zip(g.players, hands):
         p.hand = cards(*h)
     g.stock = cards(*stock)
@@ -108,7 +108,7 @@ def test_extend_other():
 
 
 def test_view_hides_other_hands():
-    g = Game.new(["a", "b"], Rules(first_draws_twice=False, dar_cambio=False), seed=3)
+    g = Game.new(["a", "b"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=3)
     v = g.view_for("a")
     assert v["players"][0]["hand"] is not None and v["players"][1]["hand"] is None
     assert v["players"][1]["hand_count"] == 9
@@ -125,7 +125,7 @@ def test_full_random_games_stay_consistent():
     import random
 
     for seed in range(200):
-        g = Game.new(["a", "b", "c"], Rules(first_draws_twice=False, dar_cambio=False), seed=seed)
+        g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=seed)
         rng = random.Random(seed)
         for _ in range(300):
             if g.phase == "over":
@@ -139,7 +139,7 @@ def test_full_random_games_stay_consistent():
 
 # ---------- Pasar ----------
 def mk3(top="2S"):
-    g = Game.new(["a", "b", "c"], Rules(first_draws_twice=False, dar_cambio=False), seed=1)
+    g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False), seed=1)
     for p in g.players:
         p.hand = cards("KS", "QD", "2H")
     g.stock = cards("3C", "4C", "5C", "6C", "7C")
@@ -248,7 +248,7 @@ def test_dar_cambio_validations_and_two_players():
 
 
 def test_dar_cambio_can_be_disabled():
-    assert Game.new(["a", "b"], Rules(first_draws_twice=False, dar_cambio=False)).phase == "draw"
+    assert Game.new(["a", "b"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False)).phase == "draw"
 
 
 def test_cannot_pass_during_swap():
@@ -259,7 +259,7 @@ def test_cannot_pass_during_swap():
 
 # ---------- quien abre la mano ----------
 def test_first_player_is_next_after_shuffler_and_draws_twice():
-    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), first=2)  # c abre
+    g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, dar_cambio=False), first=2)  # c abre
     assert g.current.id == "c" and g.phase == "draw" and g.draws_left == 2
     assert g.discard == []  # la mesa arranca SIN descarte
     with pytest.raises(RuleError, match="no hay descarte"):
@@ -277,12 +277,12 @@ def test_first_player_is_next_after_shuffler_and_draws_twice():
 
 
 def test_table_starts_with_full_stock_and_no_discard():
-    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), seed=1)
+    g = Game.new(["a", "b", "c"], Rules(must_meld_draw=False, dar_cambio=False), seed=1)
     assert len(g.stock) == 52 - 27 and g.discard == [] and g.view_for("a")["discard_top"] is None
 
 
 def test_first_draws_twice_can_be_disabled_and_first_wraps():
-    g = Game.new(["a", "b"], Rules(dar_cambio=False, first_draws_twice=False), first=5)
+    g = Game.new(["a", "b"], Rules(must_meld_draw=False, dar_cambio=False, first_draws_twice=False), first=5)
     assert g.current.id == "b" and g.draws_left == 1
 
 
@@ -340,3 +340,99 @@ def test_abandoner_still_counts_as_loser_when_someone_wins():
     g.draw_stock("c")
     g.arrange("c", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
     assert g.winner == "c" and g.players[0].left
+
+
+# ---------- la carta levantada hay que usarla ----------
+def mkp(hand_a, stock, discard=(), hand_b=("KS", "QD", "2H")):
+    g = Game.new(["a", "b"], Rules(dar_cambio=False, first_draws_twice=False), seed=1)
+    g.opening = False  # fuera del turno de apertura, donde el robo es libre
+    g.players[0].hand, g.players[1].hand = cards(*hand_a), cards(*hand_b)
+    g.stock, g.discard = cards(*stock), cards(*discard)
+    return g
+
+
+def test_stock_draw_asks_if_it_serves_and_no_goes_to_discard():
+    g = mkp(["KS", "QD", "2H"], ["3C", "4C", "5C"])
+    g.draw_stock("a")
+    assert g.phase == "decide" and g.pending == Card.parse("5C")
+    assert g.view_for("a")["pending"] == "5C" and g.view_for("b")["pending"] is None  # solo tú ves la carta pendiente
+    with pytest.raises(RuleError, match="resuelve la carta"):
+        g.discard_card("a", Card.parse("KS"))  # no se puede pagar sin resolver la carta
+    with pytest.raises(RuleError):
+        g.pass_turn("a")
+    g.return_card("a")  # no me sirve
+    assert g.discard == cards("5C") and len(g.players[0].hand) == 3 and g.pending is None
+    assert g.current.id == "b" and g.phase == "draw"
+
+
+def test_keep_requires_a_meld_with_that_card_then_pay():
+    g = mkp(["4C", "6C", "KD"], ["3C", "4D", "5C"])
+    g.draw_stock("a"); g.keep_card("a")
+    assert g.phase == "meld"
+    with pytest.raises(RuleError, match="debe incluir la carta que levantaste"):
+        g.arrange("a", [])  # bajar otra cosa no vale
+    with pytest.raises(RuleError, match="resuelve la carta"):
+        g.discard_card("a", Card.parse("KD"))
+    g.arrange("a", [cards("4C", "5C", "6C")])
+    assert g.phase == "play" and g.pending is None  # ya bajó: ahora le toca pagar
+    g.discard_card("a", Card.parse("KD"))  # pagar
+    assert g.current.id == "b" and g.discard == cards("KD") and g.players[0].table_count() == 3
+
+
+def test_keep_but_no_meld_possible_can_return_it():
+    g = mkp(["KS", "QD", "2H"], ["3C", "4C", "5C"])
+    g.draw_stock("a"); g.keep_card("a")
+    with pytest.raises(RuleError):
+        g.arrange("a", [cards("5C", "KS", "QD")])  # no es un juego válido
+    g.return_card("a")  # al final no tenía juego: la regresa al descarte
+    assert g.discard == cards("5C") and len(g.players[0].hand) == 3 and g.current.id == "b"
+
+
+def test_discard_draw_commits_to_a_meld_or_returns_it():
+    g = mkp(["4C", "6C", "KD", "7S", "7H", "7D"], ["3D"], ["5C"])
+    g.draw_discard("a")
+    assert g.phase == "meld" and g.pending == Card.parse("5C")  # del descarte no se pregunta: ya está comprometido
+    with pytest.raises(RuleError):
+        g.keep_card("a")
+    with pytest.raises(RuleError, match="debe incluir la carta que levantaste"):
+        g.arrange("a", [cards("7S", "7H", "7D")])  # un juego cualquiera sin la carta no vale
+    g.arrange("a", [cards("4C", "5C", "6C"), cards("7S", "7H", "7D")])
+    assert g.phase == "play" and g.discard == []
+    # y regresar la carta tomada del descarte la deja otra vez arriba, sin ganar nada
+    g2 = mkp(["KS", "QD", "2H"], ["3D"], ["5C"])
+    g2.draw_discard("a"); g2.return_card("a")
+    assert g2.discard == cards("5C") and g2.current.id == "b" and len(g2.players[0].hand) == 3
+
+
+def test_pending_card_can_be_pasted_on_someone_elses_meld():
+    g = mkp(["3C", "2D", "AC"], ["3D", "4D", "7C"])
+    g.players[1].melds = [cards("7S", "7H", "7D"), cards("4C", "5C", "6C")]
+    g.draw_stock("a"); g.keep_card("a")
+    with pytest.raises(RuleError, match="bajar la carta que levantaste"):
+        g.extend_other("a", "b", 1, cards("3C"))  # extensión válida (3C-4C-5C-6C) pero no es la carta levantada
+    g.extend_other("a", "b", 0, cards("7C"))
+    assert g.phase == "play" and len(g.players[1].melds[0]) == 4
+
+
+def test_opening_turn_draws_are_free_and_flag_off_restores_old_flow():
+    g = Game.new(["a", "b", "c"], Rules(dar_cambio=False), first=1)  # b abre y roba dos sin que se le pregunte
+    g.draw_stock("b"); assert g.phase == "draw" and g.pending is None
+    g.draw_stock("b"); assert g.phase == "play" and g.pending is None
+    g2 = mkp(["KS", "QD", "2H"], ["3C", "4C", "5C"])
+    g2.rules.must_meld_draw = False
+    g2.draw_stock("a")
+    assert g2.phase == "play" and g2.pending is None
+
+
+def test_winning_with_the_card_you_just_took():
+    g = mkp(["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["JH"])
+    g.draw_stock("a"); g.keep_card("a")
+    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    assert g.phase == "over" and g.winner == "a"  # 10 abajo: se gana sin pagar
+
+
+def test_abandon_while_deciding_clears_pending_and_moves_on():
+    g = mkp(["KS", "QD", "2H"], ["3C", "4C", "5C"])
+    g.draw_stock("a")
+    g.abandon("a")
+    assert g.pending is None and g.current.id == "b" and g.phase == "draw" and g.players[0].left

@@ -102,25 +102,44 @@ def worst_card(hand: list[Card]) -> Card:
     return min(hand, key=lambda c: (_partners(c, hand), -c.rank))
 
 
+def _usable(g: Game, p: Player, card: Card) -> bool:
+    """¿Se puede bajar un juego que incluya `card` con lo que tengo en mesa y mano?"""
+    hand = [c for c in p.hand if c != card]
+    return best_arrangement(_table_cards(p) + [card], hand, g.rules) is not None
+
+
+def should_give_up(g: Game) -> bool:
+    """Mesa estancada: el mazo ya se rebarajó 3 veces sin que nadie baje un juego. La CPU pasa en vez de dar vueltas."""
+    return g.stalled >= 3
+
+
 def choose_draw(g: Game, p: Player) -> str:
     top = g.discard[-1] if g.discard else None
     can_reshuffle = g.rules.reshuffle_discard and len(g.discard) > 1
-    if not g.stock and not can_reshuffle and top is not None:
-        return "discard"  # mazo realmente agotado
+    if not g.stock and not can_reshuffle:
+        return "discard" if top is not None else "stock"  # mazo realmente agotado
     if not g.stock and can_reshuffle:
         return "stock"  # robar del mazo rebaraja el descarte
     if top is None:
         return "stock"
-    if table_potential(p, [top], g.rules) > table_potential(p, [], g.rules):
-        return "discard"
-    if _partners(top, p.hand) >= 3 and _partners(top, p.hand) > 0:
-        return "discard"
-    return "stock"
+    # el descarte compromete a bajar un juego con esa carta: solo se toma si de verdad forma uno
+    if not g.rules.must_meld_draw:
+        return "discard" if table_potential(p, [top], g.rules) > table_potential(p, [], g.rules) else "stock"
+    return "discard" if _usable(g, p, top) else "stock"
+
+
+def keep_pending(g: Game, p: Player) -> bool:
+    """Carta levantada del mazo: ¿me sirve? Solo si puedo bajar un juego que la incluya."""
+    return g.pending is not None and _usable(g, p, g.pending)
 
 
 def choose_play(g: Game, p: Player) -> list[list[Card]] | None:
-    """Nuevo arreglo de mesa si mejora lo que ya hay bajado; si no, None."""
-    res = best_arrangement(_table_cards(p), p.hand, g.rules)
+    """Nuevo arreglo de mesa si mejora lo que ya hay bajado (y, si hay carta levantada, la incluye); si no, None."""
+    table, hand = _table_cards(p), list(p.hand)
+    if g.pending is not None:
+        hand = [c for c in hand if c != g.pending]
+        table = table + [g.pending]
+    res = best_arrangement(table, hand, g.rules)
     if res and res[1] > p.table_count():
         return res[0]
     return None

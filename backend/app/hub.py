@@ -233,6 +233,12 @@ class Hub:
             extra = _cards(msg.get("cards"))
             g.extend_other(uid, msg["owner"], idx, extra)
             payload = {"owner": msg["owner"], "index": idx, "cards": [c.id for c in extra]}
+        elif t == "keep":
+            g.keep_card(uid)
+            payload = {}
+        elif t == "return":
+            g.return_card(uid)
+            payload = {}
         elif t == "give":
             (card,) = _cards([msg.get("card")])
             g.give_change(uid, card)
@@ -418,8 +424,16 @@ class Hub:
             return await self._game_action(room, bid, "give", {"card": card.id})
         p = g.current
         if g.phase == "draw":
+            if ai.should_give_up(g) and not g.drawn:
+                return await self._game_action(room, p.id, "pass", {})
             return await self._game_action(room, p.id, "draw", {"source": ai.choose_draw(g, p)})
+        if g.phase == "decide":  # sacó del mazo: ¿le sirve?
+            return await self._game_action(room, p.id, "keep" if ai.keep_pending(g, p) else "return", {})
         melds = ai.choose_play(g, p)
+        if g.phase == "meld":  # tiene que bajar un juego con la carta levantada, o regresarla
+            if melds is None:
+                return await self._game_action(room, p.id, "return", {})
+            return await self._game_action(room, p.id, "arrange", {"melds": [[c.id for c in m] for m in melds]})
         if melds is not None:
             await self._game_action(room, p.id, "arrange", {"melds": [[c.id for c in m] for m in melds]})
         else:
@@ -433,6 +447,8 @@ class Hub:
         try:
             if g.phase == "draw":
                 await self._game_action(room, g.current.id, "pass", {})
+            elif g.phase in ("decide", "meld"):
+                await self._game_action(room, g.current.id, "return", {})
             elif g.phase == "play":
                 await self._game_action(room, g.current.id, "discard", {"card": ai.choose_discard(g.current).id})
         except (RuleError, ProtocolError):

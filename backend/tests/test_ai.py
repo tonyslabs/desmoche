@@ -4,7 +4,7 @@ from app.engine.game import Game, Rules
 
 
 def game(**kw):
-    g = Game.new(["a", "b"], Rules(first_draws_twice=False, dar_cambio=False, **kw), seed=1)
+    g = Game.new(["a", "b"], Rules(must_meld_draw=False, first_draws_twice=False, dar_cambio=False, **kw), seed=1)
     g.stock, g.discard = cards("3C", "4C", "5C"), cards("2S")
     return g
 
@@ -53,3 +53,40 @@ def test_choose_draw_takes_useful_discard_and_rebarajar_regression():
 def test_worst_card_is_the_loneliest_highest():
     hand = cards("7S", "7H", "8S", "KD", "2C")
     assert ai.worst_card(hand).id in ("KD", "2C") and ai.worst_card(hand).id == "KD"
+
+
+def test_stalled_table_counts_reshuffles_and_cpu_gives_up():
+    g = game()
+    g.opening = False
+    assert g.stalled == 0 and not ai.should_give_up(g)
+    for _ in range(3):  # el mazo se agota y se rebaraja sin que nadie baje nada
+        g.stock, g.discard = [], cards("2S", "3S", "4S")
+        g._refill_stock()
+    assert g.reshuffles == 3 and g.stalled == 3 and ai.should_give_up(g)
+    # en cuanto alguien baja un juego, el contador se reinicia
+    g.phase = "play"; g.pending = None
+    g.players[0].hand = cards("7S", "7H", "7D", "KC")
+    g.arrange("a", [cards("7S", "7H", "7D")])
+    assert g.stalled == 0 and not ai.should_give_up(g)
+
+
+def test_keep_pending_only_when_a_meld_with_it_exists_and_discard_needs_a_usable_card():
+    g = game()
+    g.opening = False
+    g.rules.must_meld_draw = True
+    p = g.players[0]
+    p.hand = cards("4C", "6C", "KD", "2H")
+    g.stock, g.discard = cards("5C"), cards("9D")
+    assert ai.choose_draw(g, p) == "stock"  # el 9D no forma juego: no se compromete con el descarte
+    g.draw_stock("a")
+    assert g.phase == "decide" and ai.keep_pending(g, p)  # 5C completa 4-5-6
+    g.return_card("a")
+    p.hand = cards("KS", "QD", "2H")
+    g.stock = cards("5C"); g.discard = cards("5H")
+    g.phase, g.turn = "draw", 0
+    g.draw_stock("a")
+    assert not ai.keep_pending(g, p)  # 5C no forma nada con KS QD 2H
+    g.return_card("a")
+    g.players[1].hand = cards("4C", "6C", "9S")
+    g.discard = cards("5C")
+    assert ai.choose_draw(g, g.players[1]) == "discard"  # el descarte sí completa una escalera: lo toma

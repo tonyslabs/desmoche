@@ -34,6 +34,7 @@ class Rules:
     dar_cambio: bool = True  # antes de jugar, cada uno da una carta al de su izquierda
     first_draws_twice: bool = True  # quien abre la mano roba dos cartas en su primer turno
     shuffle_ceremony: bool = True  # votación de quién baraja + barajada antes de repartir (la aplica la sala)
+    must_meld_draw: bool = True  # la carta que levantas (mazo o descarte) debe entrar en un juego que bajas, o se regresa
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
@@ -58,7 +59,7 @@ class Game:
     stock: list[Card] = field(default_factory=list)
     discard: list[Card] = field(default_factory=list)
     turn: int = 0
-    phase: str = "draw"  # swap | draw | play | over
+    phase: str = "draw"  # swap | draw | decide | meld | play | over
     winner: str | None = None
     rng: random.Random = field(default_factory=random.Random)
     # Dar Cambio: carta que cada jugador dio (giver -> carta) y las ya recibidas
@@ -67,6 +68,10 @@ class Game:
     first: int = 0  # índice de quien abre la mano (a contra reloj del que baraja)
     draws_left: int = 1  # cartas que le faltan por robar en este turno (2 en el primer turno de la mano)
     drawn: int = 0  # cartas ya robadas en este turno
+    opening: bool = False  # turno de apertura (doble robo): se roba sin preguntar si sirve
+    pending: Card | None = None  # carta levantada que todavía debe bajarse en un juego (o regresarse)
+    reshuffles: int = 0  # veces que se rebarajó el descarte
+    progress_at: int = 0  # valor de `reshuffles` la última vez que alguien bajó un juego
 
     # ---------- creación ----------
     @staticmethod
@@ -89,10 +94,10 @@ class Game:
     def _open_hand(self) -> None:
         """Arranca el juego: abre el jugador a contra reloj del que barajó, que roba dos veces."""
         self.phase, self.turn, self.drawn = "draw", self.first, 0
-        self.draws_left = 2 if self.rules.first_draws_twice else 1
         if self.players[self.turn].passed:  # quien debía abrir abandonó durante el cambio
             self._advance()
-            self.draws_left = 2 if self.rules.first_draws_twice else 1
+        self.opening = True
+        self.draws_left = 2 if self.rules.first_draws_twice else 1
 
     # ---------- helpers ----------
     @property
@@ -105,7 +110,7 @@ class Game:
                 return p
         raise RuleError("jugador desconocido")
 
-    def _check_turn(self, pid: str, phase: str) -> Player:
+    def _check_turn(self, pid: str, *phases: str) -> Player:
         if self.phase == "over":
             raise RuleError("la mano terminó")
         if self.phase == "swap":
@@ -114,8 +119,10 @@ class Game:
             raise RuleError("ya pasaste: esperas a ver cómo termina la mano")
         if self.current.id != pid:
             raise RuleError("no es tu turno")
-        if self.phase != phase:
-            raise RuleError("primero roba" if phase == "play" else "ya robaste")
+        if self.phase not in phases:
+            if self.phase in ("decide", "meld"):
+                raise RuleError("primero resuelve la carta que levantaste: bájala en un juego o regrésala")
+            raise RuleError("primero roba" if "draw" not in phases else "ya robaste")
         return self.current
 
     def _valid(self, group: list[Card]) -> bool:
@@ -126,6 +133,7 @@ class Game:
         if self.stock or not self.rules.reshuffle_discard or len(self.discard) <= 1:
             return
         top = self.discard.pop()
+        self.reshuffles += 1
         self.stock = self.discard
         self.rng.shuffle(self.stock)
         self.discard = [top]
@@ -138,7 +146,7 @@ class Game:
             raise RuleError("el mazo está vacío")
         card = self.stock.pop()
         p.hand.append(card)
-        self._after_draw()
+        self._after_draw(card, "stock")
         return card
 
     def draw_discard(self, pid: str) -> Card:
@@ -147,18 +155,41 @@ class Game:
             raise RuleError("no hay descarte")
         card = self.discard.pop()
         p.hand.append(card)
-        self._after_draw()
+        self._after_draw(card, "discard")
         return card
 
-    def _after_draw(self) -> None:
+    @property
+    def stalled(self) -> int:
+        """Rebarajadas seguidas sin que nadie baje un juego (la mesa está estancada)."""
+        return self.reshuffles - self.progress_at
+
+    def _after_draw(self, card: Card, source: str) -> None:
         self.drawn += 1
         self.draws_left -= 1
-        if self.draws_left <= 0:
-            self.phase = "play"  # si faltan robos se queda en "draw
+        if self.opening or not self.rules.must_meld_draw:
+            if self.draws_left <= 0:
+                self.phase = "play"  # si faltan robos se queda en "draw"
+            return
+        # la carta levantada hay que usarla: del mazo se decide si sirve; del descarte ya se está comprometido
+        self.pending = card
+        self.phase = "decide" if source == "stock" else "meld"
+
+    def keep_card(self, pid: str) -> None:
+        """Me sirve: ahora hay que bajar un juego que incluya esa carta (o regresarla)."""
+        self._check_turn(pid, "decide")
+        self.phase = "meld"
+
+    def return_card(self, pid: str) -> None:
+        """No me sirve / regresar: la carta levantada va al descarte y termina el turno."""
+        p = self._check_turn(pid, "decide", "meld")
+        assert self.pending is not None
+        p.hand.remove(self.pending)
+        self.discard.append(self.pending)
+        self._advance()
 
     def arrange(self, pid: str, melds: list[list[Card]]) -> None:
         """Nuevo arreglo completo de tus juegos en mesa (cubre bajar, extender y desmochar)."""
-        p = self._check_turn(pid, "play")
+        p = self._check_turn(pid, "play", "meld")
         for m in melds:
             if not self._valid(m):
                 raise RuleError(f"juego inválido: {' '.join(c.id for c in m)}")
@@ -173,16 +204,19 @@ class Game:
         added = new_cards - old_cards
         if any(added[c] > hand[c] for c in added):
             raise RuleError("usas cartas que no tienes en la mano")
+        if self.pending is not None and self.pending not in added:
+            raise RuleError("el juego que bajas debe incluir la carta que levantaste (o regrésala)")
         for c in added:
             p.hand.remove(c)
         for c in removed:
             p.hand.append(c)
         p.melds = [list(m) for m in melds]
+        self._card_placed()
         self._check_win(p)
 
     def extend_other(self, pid: str, owner_id: str, meld_index: int, extra: list[Card]) -> None:
         """Pega cartas de tu mano a un juego ajeno ya bajado."""
-        p = self._check_turn(pid, "play")
+        p = self._check_turn(pid, "play", "meld")
         if not self.rules.extend_others:
             raise RuleError("en esta sala no se pega a juegos ajenos")
         owner = self._player(owner_id)
@@ -196,9 +230,19 @@ class Game:
         new = owner.melds[meld_index] + extra
         if not self._valid(new):
             raise RuleError("con esas cartas el juego deja de ser válido")
+        if self.pending is not None and self.pending not in extra:
+            raise RuleError("tienes que bajar la carta que levantaste (o regrésala)")
         for c in extra:
             p.hand.remove(c)
         owner.melds[meld_index] = new
+        self._card_placed()
+
+    def _card_placed(self) -> None:
+        """La carta levantada ya está en la mesa: queda pagar (descartar) para terminar el turno."""
+        self.progress_at = self.reshuffles
+        if self.pending is not None:
+            self.pending = None
+            self.phase = "play"
 
     def discard_card(self, pid: str, card: Card) -> None:
         p = self._check_turn(pid, "play")
@@ -277,6 +321,7 @@ class Game:
             if not self.players[idx].passed:
                 self.turn, self.phase = idx, "draw"
                 self.draws_left, self.drawn = 1, 0
+                self.opening, self.pending = False, None
                 return
         self.phase, self.winner = "over", None
 
@@ -296,6 +341,8 @@ class Game:
             "stock": len(self.stock),
             "draws_left": self.draws_left,
             "drawn": self.drawn,
+            # la carta que levantaste y aún debes resolver: solo tú la ves marcada
+            "pending": self.pending.id if (self.pending and self.current.id == pid) else None,
             "discard_top": self.discard[-1].id if self.discard else None,
             "received": self.received[pid].id if pid in self.received else None,
             "swap_to": self.left_of(pid).id,

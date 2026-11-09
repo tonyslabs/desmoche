@@ -41,6 +41,12 @@ export function GameScreen() {
     if (room?.fresh && room.round !== lastDealtRound) { lastDealtRound = room.round; setShowDeal(true); setSel([]); }
   }, [room?.round, room?.fresh]);
 
+  // al comprometerse a bajar un juego con la carta levantada, ya viene seleccionada
+  useEffect(() => {
+    const pend = game?.pending;
+    if (pend && game?.phase === 'meld') setSel(s => (s.includes(pend) ? s : [pend]));
+  }, [game?.pending, game?.phase]);
+
   const isMyTurn = game?.turn === String(me?.id);
   const name = (id: string) => room?.members.find(m => m.id === id)?.name ?? '?';
   const toggle = (id: string) => setSel(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id]));
@@ -52,7 +58,8 @@ export function GameScreen() {
   const plan = useMemo(() => {
     if (!game || !mine || !rules) return null;
     const rest = mine.melds.map(m => m.filter(c => !selTable.includes(c))).filter(m => m.length);
-    const okNew = sel.length >= rules.min_meld && isMeld(sel.map(parseCard), rules) && rest.every(m => isMeld(m.map(parseCard), rules));
+    const okNew = sel.length >= rules.min_meld && isMeld(sel.map(parseCard), rules) && rest.every(m => isMeld(m.map(parseCard), rules))
+      && (!game.pending || sel.includes(game.pending)); // con carta levantada, el juego tiene que incluirla
     return { rest, arrangeNew: [...rest, sel], okNew };
   }, [game, mine, sel, rules]);
 
@@ -86,23 +93,30 @@ export function GameScreen() {
   const draw = (source: 'stock' | 'discard') => send({ t: 'draw', source });
   const pasteOnMine = (i: number) => {
     const ext = mine.melds.map((m, k) => (k === i ? [...m, ...selHand] : m));
-    if (selHand.length && selTable.length === 0 && isMeld(ext[i].map(parseCard), rules)) { send({ t: 'arrange', melds: ext }); setSel([]); }
+    if (canPaste(i)) { send({ t: 'arrange', melds: ext }); setSel([]); }
   };
-  const canPaste = (i: number) => selHand.length > 0 && selTable.length === 0 && isMeld([...mine.melds[i], ...selHand].map(parseCard), rules);
+  const pendOk = (cards: string[]) => !game.pending || cards.includes(game.pending);
+  const canPaste = (i: number) => selHand.length > 0 && selTable.length === 0 && pendOk(selHand) && isMeld([...mine.melds[i], ...selHand].map(parseCard), rules);
   const extendOther = (owner: string, index: number, meld: string[]) => {
-    if (selHand.length && selTable.length === 0 && isMeld([...meld, ...selHand].map(parseCard), rules)) { send({ t: 'extend', owner, index, cards: selHand }); setSel([]); }
+    if (selHand.length && selTable.length === 0 && pendOk(selHand) && isMeld([...meld, ...selHand].map(parseCard), rules)) { send({ t: 'extend', owner, index, cards: selHand }); setSel([]); }
   };
 
   const over = game.phase === 'over';
   const iPassed = mine.passed;
   const swapping = game.phase === 'swap';
   const canPass = isMyTurn && game.phase === 'draw' && game.drawn === 0 && !iPassed && !over;
-  const myPlay = isMyTurn && game.phase === 'play' && !over;
+  const deciding = isMyTurn && game.phase === 'decide' && !over; // sacó del mazo: ¿le sirve?
+  const melding = isMyTurn && game.phase === 'meld' && !over; // comprometido a bajar un juego con la carta levantada
+  const paying = isMyTurn && game.phase === 'play' && !over; // ya bajó: queda pagar (descartar)
+  const myAct = melding || paying;
   const hint = over ? '' : swapping
     ? (mine.gave ? 'Diste tu cambio. Esperando a los demás…' : `Dar cambio: elige 1 carta para ${name(game.swap_to)}, a tu izquierda`)
     : iPassed ? 'Pasaste: esperas a ver cómo termina la mano'
     : !isMyTurn ? `Turno de ${name(game.turn)}…`
-    : game.phase === 'draw' ? (game.draws_left === 2 ? 'Abres la mano: robas dos cartas del mazo' : mine.hand_count > rules.hand_size ? 'Roba tu segunda carta' : 'Roba del mazo o del descarte') : 'Baja juegos, desmocha o descarta para terminar';
+    : game.phase === 'draw' ? (game.draws_left === 2 ? 'Abres la mano: robas dos cartas del mazo' : mine.hand_count > rules.hand_size ? 'Roba tu segunda carta' : rules.must_meld_draw ? 'Roba del mazo (decides si te sirve) o del descarte (si o si bajas un juego con esa carta)' : 'Roba del mazo o del descarte')
+    : game.phase === 'decide' ? 'Sacaste del mazo: ¿te sirve?'
+    : game.phase === 'meld' ? 'Baja un juego con la carta que levantaste, o regrésala al descarte'
+    : 'Baja lo que quieras y paga (descarta) para terminar';
 
   // ---- todos los botones de la mesa viven debajo del mazo ----
   const actions = over ? null : (
@@ -110,11 +124,22 @@ export function GameScreen() {
       {swapping && !mine.gave && (
         <Btn label={`Dar cambio a ${name(game.swap_to)}`} tone="cherry" disabled={selHand.length !== 1} onPress={() => { send({ t: 'give', card: selHand[0] }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
       )}
-      {myPlay && (
+      {deciding && game.pending && (
+        <>
+          <PlayingCard id={game.pending} scale={0.85} />
+          <Mono color={colors.mustard} size={11}>Sacaste esta carta: ¿te sirve?</Mono>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Btn label="Me sirve" tone="cherry" onPress={() => send({ t: 'keep' })} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
+            <Btn label="No me sirve" tone="mustard" onPress={() => send({ t: 'return' })} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
+          </View>
+        </>
+      )}
+      {myAct && (
         <>
           <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
             <Btn label={selTable.length ? 'Desmochar / armar' : 'Bajar juego'} tone="cherry" disabled={!plan.okNew} onPress={() => { send({ t: 'arrange', melds: plan.arrangeNew }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
-            <Btn label="Descartar" tone="mustard" disabled={!(selHand.length === 1 && selTable.length === 0)} onPress={() => { send({ t: 'discard', card: selHand[0] }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />
+            {melding && <Btn label="Regresar al descarte" tone="mustard" onPress={() => { setSel([]); send({ t: 'return' }); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />}
+            {paying && <Btn label="Descartar" tone="mustard" disabled={!(selHand.length === 1 && selTable.length === 0)} onPress={() => { send({ t: 'discard', card: selHand[0] }); setSel([]); }} style={{ paddingVertical: 9, paddingHorizontal: 14 }} />}
           </View>
           {mine.melds.length > 0 && selHand.length > 0 && selTable.length === 0 && (
             <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
@@ -153,7 +178,7 @@ export function GameScreen() {
             active: game.turn === p.id && !swapping && !over,
             melds: p.melds,
             note: swapping ? (p.gave ? 'dio cambio ✓' : 'falta dar cambio') : undefined,
-            onMeldPress: rules.extend_others && isMyTurn && game.phase === 'play' ? (i: number, m: string[]) => extendOther(p.id, i, m) : undefined,
+            onMeldPress: rules.extend_others && myAct ? (i: number, m: string[]) => extendOther(p.id, i, m) : undefined,
           }))}
           center={
             <View style={{ flexDirection: 'row', gap: 18, alignItems: 'flex-start', justifyContent: 'center' }}>
@@ -187,7 +212,7 @@ export function GameScreen() {
           {mine.melds.map((m, i) => (
             <View key={i} style={{ alignItems: 'center' }}>
               <View style={{ flexDirection: 'row' }}>
-                {m.map((c, k) => <View key={c} style={{ marginLeft: k ? -22 * cs : 0 }}><PlayingCard id={c} scale={cs} selected={sel.includes(c)} onPress={myPlay ? () => toggle(c) : undefined} /></View>)}
+                {m.map((c, k) => <View key={c} style={{ marginLeft: k ? -22 * cs : 0 }}><PlayingCard id={c} scale={cs} selected={sel.includes(c)} onPress={myAct ? () => toggle(c) : undefined} /></View>)}
               </View>
               <Mono color={colors.mute} size={9}>juego {i + 1}</Mono>
             </View>
@@ -216,6 +241,7 @@ export function GameScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ opacity: iPassed ? 0.4 : 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingTop: 14, paddingHorizontal: 6 }}>
           {order.map((id, k) => (
             <View key={id} style={{ marginLeft: k ? -10 : 0 }}>
+              {game.pending === id && <Text style={{ position: 'absolute', top: -13, left: 6, zIndex: 2, fontFamily: fonts.monoBold, fontSize: 9, color: colors.cherry }}>LEVANTADA</Text>}
               {game.received === id && <Text style={{ position: 'absolute', top: -13, left: 6, zIndex: 2, fontFamily: fonts.monoBold, fontSize: 9, color: colors.mustard }}>RECIBIDA</Text>}
               <PlayingCard id={id} scale={small ? 0.85 : 1} selected={sel.includes(id)} onPress={iPassed ? undefined : () => toggle(id)} />
             </View>

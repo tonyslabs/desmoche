@@ -25,7 +25,7 @@ async def setup_game(rules=None):
     a, b = Fake("a"), Fake("b")
     for f in (a, b):
         await hub.connect(f.conn)
-    await hub.handle(a.conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, **(rules or {})}})
+    await hub.handle(a.conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, **(rules or {})}})
     code = a.last()["room"]["code"]
     await hub.handle(b.conn, {"t": "join", "code": code.lower()})
     await hub.handle(a.conn, {"t": "start"})
@@ -124,7 +124,7 @@ def test_vs_cpu_plays_a_full_game_and_never_persists():
         moves.clear(); finished.clear()
         hub = Hub(on_move=lambda *a: moves.append(a[2]), on_finish=lambda r: finished.append(r.code), bot_delay=0)
         a = Fake("a"); await hub.connect(a.conn)
-        await hub.handle(a.conn, {"t": "create", "bots": 2, "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False}})
+        await hub.handle(a.conn, {"t": "create", "bots": 2, "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}})
         info = a.last()["room"]
         assert [m["name"] for m in info["members"]] == ["A", "Chele", "Cipote"] and info["members"][1]["bot"]
         await hub.handle(a.conn, {"t": "start"})
@@ -297,7 +297,7 @@ async def playing_room(n=3):
     fs = [Fake(x) for x in "abcd"[:n]]
     for f in fs:
         await hub.connect(f.conn)
-    await hub.handle(fs[0].conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False}})
+    await hub.handle(fs[0].conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False}})
     for f in fs[1:]:
         await hub.handle(f.conn, {"t": "join", "code": fs[0].last()["room"]["code"]})
     await hub.handle(fs[0].conn, {"t": "start"})
@@ -331,4 +331,56 @@ def test_everyone_abandons_closes_room_and_rematch_drops_leavers():
         assert list(room.members) == ["a", "b"] and not room.left and room.game.current.id in ("a", "b")
         await hub.handle(a.conn, {"t": "abandon"}); await hub.handle(b.conn, {"t": "abandon"})
         assert room.code not in hub.rooms
+    run(go())
+
+
+def test_keep_and_return_over_ws():
+    async def go():
+        hub = Hub(bot_delay=0)
+        a, b = Fake("a"), Fake("b")
+        await hub.connect(a.conn); await hub.connect(b.conn)
+        await hub.handle(a.conn, {"t": "create", "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False}})
+        await hub.handle(b.conn, {"t": "join", "code": a.last()["room"]["code"]})
+        await hub.handle(a.conn, {"t": "start"})
+        g = next(iter(hub.rooms.values())).game
+        g.opening = False  # fuera de la apertura
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        sa, sb = a.last()["game"], b.last()["game"]
+        assert sa["phase"] == "decide" and sa["pending"] and sb["pending"] is None
+        await hub.handle(a.conn, {"t": "discard", "card": sa["players"][0]["hand"][0]})
+        assert "resuelve la carta" in a.last("error")["msg"]
+        await hub.handle(b.conn, {"t": "keep"})
+        assert b.last("error")["msg"] == "no es tu turno"
+        await hub.handle(a.conn, {"t": "keep"})
+        assert a.last()["game"]["phase"] == "meld"
+        await hub.handle(a.conn, {"t": "return"})
+        st = b.last()["game"]
+        assert st["turn"] == b.conn.user_id and st["discard_top"] == sa["pending"] and st["phase"] == "draw"
+    run(go())
+
+
+def test_cpu_decides_keep_or_return_and_plays_full_games_with_new_rule():
+    async def go():
+        for seed in range(6):
+            hub = Hub(bot_delay=0)
+            a = Fake("a"); await hub.connect(a.conn)
+            await hub.handle(a.conn, {"t": "create", "bots": 2, "rules": {"dar_cambio": False, "shuffle_ceremony": False}})
+            await hub.handle(a.conn, {"t": "start"})
+            room = next(iter(hub.rooms.values()))
+            for _ in range(800):
+                await hub.wait_bots(room)
+                g = room.game
+                if g.phase == "over":
+                    break
+                if g.current.id == "a":  # el humano roba y devuelve la carta o pasa, sin estorbar
+                    if g.phase == "draw":
+                        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+                    elif g.phase in ("decide", "meld"):
+                        await hub.handle(a.conn, {"t": "return"})
+                    elif g.phase == "play":
+                        await hub.handle(a.conn, {"t": "discard", "card": g.players[0].hand[0].id})
+                await asyncio.sleep(0)
+            await hub.wait_bots(room)
+            g = room.game
+            assert sum(len(p.hand) + p.table_count() for p in g.players) + len(g.stock) + len(g.discard) == 52
     run(go())

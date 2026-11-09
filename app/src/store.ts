@@ -3,9 +3,9 @@ import * as WebBrowser from 'expo-web-browser';
 import { create } from 'zustand';
 import { API_URL, api, GameSocket, getTokens, loadTokens, ServerMsg, setTokens } from './net';
 
-export interface Rules { hand_size: number; win_cards: number; min_meld: number; max_run: number; ace: string; extend_others: boolean; allow_take_back: boolean; reshuffle_discard: boolean; dar_cambio: boolean; first_draws_twice: boolean; shuffle_ceremony: boolean }
+export interface Rules { hand_size: number; win_cards: number; min_meld: number; max_run: number; ace: string; extend_others: boolean; allow_take_back: boolean; reshuffle_discard: boolean; dar_cambio: boolean; first_draws_twice: boolean; shuffle_ceremony: boolean; must_meld_draw: boolean }
 export interface PlayerView { id: string; hand: string[] | null; hand_count: number; passed: boolean; left: boolean; gave: boolean; incoming: boolean; melds: string[][] }
-export interface GameView { rules: Rules; received: string | null; swap_to: string; draws_left: number; drawn: number; turn: string; phase: 'swap' | 'draw' | 'play' | 'over'; winner: string | null; stock: number; discard_top: string | null; players: PlayerView[] }
+export interface GameView { rules: Rules; received: string | null; swap_to: string; draws_left: number; drawn: number; pending: string | null; turn: string; phase: 'swap' | 'draw' | 'decide' | 'meld' | 'play' | 'over'; winner: string | null; stock: number; discard_top: string | null; players: PlayerView[] }
 export interface PreInfo { phase: 'vote' | 'tie' | 'shuffle'; voted: string[]; votes: Record<string, string>; tied: string[]; shuffler: string | null; shuffles: number }
 export interface RoomInfo { code: string; host: string; rules: Rules; started: boolean; round: number; fresh: boolean; pre: PreInfo | null; members: { id: string; name: string; connected: boolean; bot: boolean; left: boolean }[] }
 export interface Me { id: number; username: string; display_name: string }
