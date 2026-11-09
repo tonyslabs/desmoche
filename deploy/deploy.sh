@@ -1,5 +1,5 @@
 #!/bin/bash
-# Despliega Desmoche en el homelab desde la TUF.  Uso: deploy/deploy.sh [--sin-web]
+# Despliega Desmoche en el homelab desde la TUF.  Uso: deploy/deploy.sh [--sin-web] [--force]
 # 1) compila la web aquí (las dependencias de Node viven en la TUF)  2) sube código y web  3) reconstruye el API y reinicia.
 # El .env de producción vive SOLO en el homelab (~/docker/apps/desmoche/.env) y este script no lo toca.
 set -euo pipefail
@@ -7,7 +7,16 @@ cd "$(dirname "$0")/.."
 HOST=hl; DEST='docker/apps/desmoche'
 SSH="ssh -o ControlPath=none"
 
-[ "${1:-}" = "--sin-web" ] || ./app/scripts/build-web.sh
+SIN_WEB=0; FORCE=0
+for a in "$@"; do case "$a" in --sin-web) SIN_WEB=1;; --force) FORCE=1;; esac; done
+
+# Las salas y partidas viven en la memoria del API: reiniciar corta las partidas en curso. Se avisa antes.
+ROOMS=$(curl -s -m 5 http://${TAILNET_IP:-127.0.0.1}:8097/health | python3 -c 'import sys,json; print(json.load(sys.stdin).get("rooms",0))' 2>/dev/null || echo 0)
+if [ "$ROOMS" != "0" ] && [ "$FORCE" != "1" ]; then
+  echo "HAY $ROOMS SALA(S) ACTIVA(S): desplegar ahora corta sus partidas. Avisa a los jugadores y usa --force para continuar."; exit 2
+fi
+
+[ "$SIN_WEB" = "1" ] || ./app/scripts/build-web.sh
 $SSH $HOST "mkdir -p $DEST/backend $DEST/web $DEST/nginx"
 rsync -a --delete -e "$SSH" --exclude '.venv' --exclude '__pycache__' --exclude '.env' --exclude 'tests' --exclude '*.db' --exclude '.pytest_cache' backend/ $HOST:$DEST/backend/
 rsync -a --delete -e "$SSH" app/dist/ $HOST:$DEST/web/
