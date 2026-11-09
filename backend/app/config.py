@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     # Login con Google. Vacío = proveedor desactivado.
     GOOGLE_CLIENT_ID: str = ''
     GOOGLE_CLIENT_SECRET: str = ''
-    # URL pública del API: de aquí salen los redirect URIs que se registran en Google/Facebook
+    # URL pública del API: de aquí salen los redirect URIs que se registran en Google
     PUBLIC_API_URL: str = 'http://localhost:8000'
     # A dónde puede volver la app tras el login (coincidencia exacta)
     APP_REDIRECTS: list[str] = Field(default_factory=lambda: ['http://localhost:8081/', 'desmoche://auth'])

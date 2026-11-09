@@ -50,7 +50,7 @@ def client(monkeypatch):
 
 
 def register(client, username='amigo'):
-    """Crea un usuario con contraseña directo en la BD (el registro ahora es solo por Google/Facebook)."""
+    """Crea un usuario con contraseña directo en la BD (el registro ahora es solo por Google)."""
     with client.sessions() as db:
         db.add(User(username=username, display_name='Amigo', password_hash=password_hasher.hash('clave-segura')))
         db.commit()
