@@ -12,11 +12,11 @@ def game(**kw):
 
 def test_best_arrangement_finds_desmoche():
     # mesa: 4-5-6-7 de picas y 7H 7D 7C ; mano: 8S. La mejor jugada pasa el 7S al trío y baja 8S? (no hay 8S-run sin 7S)
-    table = cards("4S", "5S", "6S", "7S", "7H", "7D", "7C")
+    table = cards("4S", "5S", "6S", "7S", "7H", "7C", "7D")
     res = ai.best_arrangement(table, cards("8S", "KD"), Rules())
     melds, total = res
     assert total == 8  # 4-5-6-7-8 de picas + 7H 7D 7C
-    assert sorted(c.id for m in melds for c in m) == sorted(c.id for c in cards("4S", "5S", "6S", "7S", "8S", "7H", "7D", "7C"))
+    assert sorted(c.id for m in melds for c in m) == sorted(c.id for c in cards("4S", "5S", "6S", "7S", "8S", "7H", "7C", "7D"))
 
 
 def test_best_arrangement_requires_table_cards_to_stay():
@@ -27,7 +27,7 @@ def test_best_arrangement_requires_table_cards_to_stay():
 def test_choose_play_wins_when_ten_on_table():
     g = game()
     g.phase = "play"
-    g.players[0].hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H", "JH")
+    g.players[0].hand = cards("7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H", "JH")
     melds = ai.choose_play(g, g.players[0])
     assert sum(len(m) for m in melds) == 10
     g.arrange("a", melds)
@@ -66,8 +66,8 @@ def test_stalled_table_counts_reshuffles_and_cpu_gives_up():
     assert g.reshuffles == 3 and g.stalled == 3 and ai.should_give_up(g)
     # en cuanto alguien baja un juego, el contador se reinicia
     g.phase = "play"; g.pending = None
-    g.players[0].hand = cards("7S", "7H", "7D", "KC")
-    g.arrange("a", [cards("7S", "7H", "7D")])
+    g.players[0].hand = cards("7H", "7S", "7D", "KC")
+    g.arrange("a", [cards("7H", "7S", "7D")])
     assert g.stalled == 0 and not ai.should_give_up(g)
 
 

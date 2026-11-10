@@ -1,7 +1,8 @@
+import random
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -9,6 +10,11 @@ from .db import Base
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def random_avatar() -> int:
+    """Avatar inicial (0-7): se sortea una vez al crear la cuenta y queda guardado."""
+    return random.randrange(8)
 
 
 class User(Base):
@@ -19,6 +25,18 @@ class User(Base):
     password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)  # None = solo entra por Google
     email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    bio: Mapped[str] = mapped_column(String(200), default='', server_default='')
+    avatar: Mapped[int] = mapped_column(Integer, default=random_avatar, server_default='0')  # 0-7
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Friendship(Base):
+    """Solicitud/amistad. user_id = quien solicita; al aceptarse pasa a 'accepted' (una sola fila por pareja)."""
+    __tablename__ = 'friendships'
+    __table_args__ = (CheckConstraint('user_id <> friend_id', name='ck_friendships_not_self'),)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id'), primary_key=True)
+    friend_id: Mapped[int] = mapped_column(ForeignKey('users.id'), primary_key=True, index=True)
+    status: Mapped[str] = mapped_column(String(16), default='pending')  # pending | accepted
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -63,6 +81,7 @@ class RefreshToken(Base):
 class Game(Base):
     __tablename__ = 'games'
     id: Mapped[int] = mapped_column(primary_key=True)
+    game_id: Mapped[str] = mapped_column(String(32), default='desmoche', server_default='desmoche', index=True)
     code: Mapped[str] = mapped_column(String(10), index=True)
     status: Mapped[str] = mapped_column(String(24), default='waiting', index=True)
     rules_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)

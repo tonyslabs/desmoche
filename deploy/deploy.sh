@@ -23,3 +23,12 @@ rsync -a --delete -e "$SSH" app/dist/ $HOST:$DEST/web/
 rsync -a -e "$SSH" deploy/nginx/ $HOST:$DEST/nginx/
 rsync -a -e "$SSH" deploy/docker-compose.yml $HOST:$DEST/docker-compose.yml
 $SSH $HOST "cd $DEST && test -f .env || { echo 'FALTA ~/$DEST/.env'; exit 1; }; docker compose up -d --build && docker compose ps"
+
+# Prueba de humo A TRAVÉS del nginx (por donde entran los usuarios, no directo al API): las rutas del API no deben caer en la página web.
+# Si agregas rutas nuevas al API, súmalas al regex de deploy/nginx/default.conf; el archivo se monta suelto, así que cambiarlo exige `docker restart desmoche-web`.
+sleep 6
+for p in games ranking me/profile friends feed; do
+  ct=$(curl -s -m 8 -o /dev/null -w '%{content_type}' "http://${TAILNET_IP:-127.0.0.1}:8098/$p")
+  case "$ct" in application/json*) ;; *) echo "ALERTA: /$p responde '$ct' (no JSON): ¿falta la ruta en el nginx?";; esac
+done
+echo "prueba de humo del nginx terminada"

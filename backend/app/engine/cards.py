@@ -42,11 +42,62 @@ def new_deck(rng: random.Random | None = None) -> list[Card]:
     return deck
 
 
-def is_set(group: Sequence[Card], min_size: int = 3) -> bool:
-    """Trío/cuarteto: mismo valor, palos distintos."""
+RED = ("H", "D")
+
+
+def is_red(c: Card) -> bool:
+    return c.suit in RED
+
+
+def alternates(group: Sequence[Card]) -> bool:
+    """Colores intercalados: no hay dos cartas contiguas del mismo color."""
+    return all(is_red(a) != is_red(b) for a, b in zip(group, group[1:]))
+
+
+def order_set(group: Sequence[Card]) -> list[Card]:
+    """Acomoda un trío/cuarteto con los colores intercalados (el color mayoritario va primero).
+    Si no se puede intercalar devuelve el grupo tal cual."""
+    red = [c for c in group if is_red(c)]
+    black = [c for c in group if not is_red(c)]
+    if abs(len(red) - len(black)) > 1:
+        return list(group)
+    a, b = (red, black) if len(red) >= len(black) else (black, red)
+    out: list[Card] = []
+    for i in range(len(group)):
+        out.append((a if i % 2 == 0 else b)[i // 2])
+    return out
+
+
+def is_set(group: Sequence[Card], min_size: int = 3, ordered: bool = True) -> bool:
+    """Trío/cuarteto: mismo valor, palos distintos y colores intercalados.
+
+    ordered=True exige que el orden dado ya intercale colores (rojo-negro-rojo…);
+    ordered=False solo pregunta si SE PUEDE intercalar (lo usa la CPU al armar juegos)."""
     if not min_size <= len(group) <= 4:
         return False
-    return len({c.rank for c in group}) == 1 and len({c.suit for c in group}) == len(group)
+    if not (len({c.rank for c in group}) == 1 and len({c.suit for c in group}) == len(group)):
+        return False
+    return alternates(group) if ordered else alternates(order_set(group))
+
+
+def order_run(group: Sequence[Card], ace: str = "both") -> list[Card]:
+    """Escalera en orden de valores; el As va al final si la escalera es Q-K-A."""
+    low = sorted(group, key=lambda c: c.rank)
+    if ace in ("high", "both") and low and low[0].rank == 1:
+        high = sorted(group, key=lambda c: 14 if c.rank == 1 else c.rank)
+        if high[-1].rank == 1 and (14 if high[-1].rank == 1 else 0) - high[0].rank == len(high) - 1:
+            return high
+        if ace == "high":
+            return high
+    return low
+
+
+def tidy(group: Sequence[Card], ace: str = "both") -> list[Card]:
+    """Orden canónico de un juego válido: escaleras ascendentes, sets intercalados."""
+    g = list(group)
+    if len({c.suit for c in g}) == 1 and len({c.rank for c in g}) == len(g) > 1:
+        return order_run(g, ace)
+    return order_set(g) if len({c.rank for c in g}) == 1 else g
 
 
 def is_run(group: Sequence[Card], min_size: int = 3, max_size: int = 10, ace: str = "both") -> bool:
@@ -69,8 +120,8 @@ def is_run(group: Sequence[Card], min_size: int = 3, max_size: int = 10, ace: st
     return False
 
 
-def is_valid_meld(group: Sequence[Card], min_size: int = 3, max_run: int = 10, ace: str = "both") -> bool:
-    return is_set(group, min_size) or is_run(group, min_size, max_run, ace)
+def is_valid_meld(group: Sequence[Card], min_size: int = 3, max_run: int = 10, ace: str = "both", ordered: bool = True) -> bool:
+    return is_set(group, min_size, ordered) or is_run(group, min_size, max_run, ace)
 
 
 def card_ids(group: Iterable[Card]) -> list[str]:

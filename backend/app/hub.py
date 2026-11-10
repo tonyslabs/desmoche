@@ -18,7 +18,18 @@ from .engine.game import Game, Rules, RuleError
 ROOM_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 MAX_MELDS, MAX_CARDS = 20, 52
 RATE_PER_SEC = 15
-BOT_NAMES = ["Chele", "Cipote", "Maje"]  # la CPU juega con nombres bien nicas
+CHAT_PRESETS = ["Suavee", "Breve chatel", "Movetee"]  # chat instantáneo de la mesa: solo mensajes predeterminados
+CHAT_MAX = 80  # largo máximo de un mensaje escrito
+CHAT_COOLDOWN = 0.8  # segundos entre mensajes de la misma persona
+BOT_NAMES = [  # la CPU juega con apodos de barrio; en una mesa nunca se repiten
+    "Cabeza de coyol", "Cabeza de perro", "Caibil", "Pacuso", "Chepe", "Pancho", "Sapo", "Cepillo",
+    "La Mona", "7 tapas", "Carebarro", "Orejon", "Choreja", "Toro cagon", "Cholenco", "El Chivo",
+    "Cuzuco", "Matatan", "El Peluche", "El Ñajo", "Pata de zancudo", "El Coto", "El Chino",
+    "Chimbomba 32", "Chamboa", "El Ninja", "Gárgola", "El indio", "El bizcocho", "Frente de camión",
+    "Chocovito", "TicoTico", "La Tusa", "Pescado seco", "Sonrisa de caballo", "Gallina amurriñada",
+    "La Chacha", "Cabeza de huevo", "Bolibarrigon", "Matraca", "Pan blanco", "Ojo de vaca",
+    "Culo con trecho", "Cabeza de toro", "Furia y toro", "Banano",
+]
 
 
 class ProtocolError(Exception):
@@ -54,11 +65,10 @@ class Room:
     bots: list[str] = field(default_factory=list)  # ids de los jugadores CPU
     round: int = 0  # cuántas manos se han repartido en esta sala (dispara la animación)
     bot_task: "asyncio.Task | None" = None
+    chat_at: dict = field(default_factory=dict)  # uid -> monotonic del último mensaje (anti-spam)
     # Ceremonia previa: None | {"phase": "vote"|"tie"|"shuffle", "votes": {uid: cand}, "tied": [ids], "shuffler": uid|None, "shuffles": int}
     pre: dict | None = None
     last_shuffler: str | None = None  # quien barajó la mano anterior (rota en las revanchas)
-    window_epoch: int = -1  # última ventana de descarte para la que ya hay temporizador
-    window_deadline: float | None = None  # time.monotonic() en que cierra la ventana actual
     stake: int = 1  # valor de la próxima mano (sube a 2, 4… cuando "va doble")
     # tras una mano que acaba sin ganador por mazo agotado: {"phase": "vote"|"tie"|"done", "votes": {uid: bool}, "result": bool|None}
     double: dict | None = None
@@ -163,10 +173,11 @@ class Hub:
             if not isinstance(nbots, int) or isinstance(nbots, bool) or not 0 <= nbots <= 3:
                 raise ProtocolError("bots debe ser un número de 0 a 3")
             room = Room(code, uid, _rules(msg.get("rules")), {uid: conn.name})
+            bot_names = random.sample(BOT_NAMES, nbots)  # sin repetir apodos en la mesa
             for i in range(nbots):
                 bid = f"cpu-{i + 1}"
                 room.bots.append(bid)
-                room.members[bid] = BOT_NAMES[i]
+                room.members[bid] = bot_names[i]
             self.rooms[code] = room
             self.user_room[uid] = code
             return await self._broadcast(room)
@@ -191,6 +202,8 @@ class Hub:
         if not room:
             raise ProtocolError("no estás en ninguna sala")
         async with room.lock:
+            if t == "chat":
+                return await self._chat(room, uid, msg)
             if t == "leave":
                 return await self._leave(room, uid)
             if t == "start":
@@ -256,8 +269,11 @@ class Hub:
             if not isinstance(idx, int) or not isinstance(msg.get("owner"), str):
                 raise ProtocolError("extend inválido")
             extra = _cards(msg.get("cards"))
-            g.extend_other(uid, msg["owner"], idx, extra)
-            payload = {"owner": msg["owner"], "index": idx, "cards": [c.id for c in extra]}
+            at = msg.get("at", "end")
+            if at not in ("start", "end"):
+                raise ProtocolError("extend inválido")
+            g.extend_other(uid, msg["owner"], idx, extra, at)
+            payload = {"owner": msg["owner"], "index": idx, "cards": [c.id for c in extra], "at": at}
         elif t == "color_win":
             g.color_win(uid)
             payload = {}
@@ -295,39 +311,17 @@ class Hub:
             self._after_hand(room)
         if self._window_settled(room):
             g.close_window()
-            room.window_deadline = None
-        self._arm_window(room)
         await self._broadcast(room)
 
     # ---------- ventana del descarte ----------
     def _window_settled(self, room: Room) -> bool:
-        """Con la ventana abierta y al menos un "No me sirve", se cierra antes de tiempo si todos los que podían agarrar
-        la carta ya dijeron que no (la CPU que no la quiere cuenta como que dijo que no)."""
+        """La ventana no tiene reloj: se cierra (y se libera el mazo) cuando todos los que podían agarrar la carta
+        dijeron "No me sirve" (la CPU que no la quiere cuenta como que dijo que no). Si alguien dice "Me sirve",
+        se la lleva el primero y la ventana se cierra al agarrarla."""
         g = room.game
-        if not g or not g.window_open or not g.window_declined:
+        if not g or not g.window_open:
             return False
         return all(pid in g.window_declined or (pid in room.bots and not self._bot_claims(g, pid)) for pid in g.window_claimers())
-
-    def _arm_window(self, room: Room) -> None:
-        """Si se abrió una ventana nueva, arranca su cuenta regresiva en el servidor."""
-        g = room.game
-        if not g or not g.window_open or room.window_epoch == g.window_epoch:
-            return
-        room.window_epoch = g.window_epoch
-        secs = g.rules.window_secs
-        room.window_deadline = time.monotonic() + secs
-        asyncio.create_task(self._window_timer(room, g.window_epoch, secs))
-
-    async def _window_timer(self, room: Room, epoch: int, secs: float) -> None:
-        await asyncio.sleep(secs)
-        async with room.lock:
-            g = room.game
-            if self.rooms.get(room.code) is not room or not g or not g.window_open or g.window_epoch != epoch:
-                return  # alguien agarró la carta o la mano cambió: este temporizador ya no vale
-            g.close_window()
-            room.window_deadline = None
-            await self._broadcast(room)
-        await self._kick_bots(room)
 
     # ---------- ceremonia previa: quién baraja ----------
     def _deal(self, room: Room, shuffler: str | None) -> None:
@@ -639,15 +633,46 @@ class Hub:
             ],
         }
 
+    async def _chat(self, room: Room, uid, msg: dict) -> None:
+        """Mensaje de la mesa: uno rápido predeterminado (`k`) o un texto corto libre (`text`). Se reparte a todos y no se guarda."""
+        if "text" in msg:
+            raw = msg.get("text")
+            if not isinstance(raw, str):
+                raise ProtocolError("mensaje inválido")
+            text = " ".join(raw.split())  # sin saltos de línea ni espacios repetidos
+            if not text or len(text) > CHAT_MAX or not text.isprintable():
+                raise ProtocolError(f"el mensaje debe tener entre 1 y {CHAT_MAX} caracteres")
+        else:
+            k = msg.get("k")
+            if not isinstance(k, int) or isinstance(k, bool) or not 0 <= k < len(CHAT_PRESETS):
+                raise ProtocolError("mensaje inválido")
+            text = CHAT_PRESETS[k]
+        if uid in room.left:
+            raise ProtocolError("ya no estás en la mesa")
+        now = time.monotonic()
+        if now - room.chat_at.get(uid, -1e9) < CHAT_COOLDOWN:
+            return  # demasiado rápido: se ignora en silencio
+        room.chat_at[uid] = now
+        out = {"t": "chat", "from": uid, "text": text}
+        for mid in list(room.members):
+            c = self.conns.get(mid)
+            if not c or mid in room.left:
+                continue
+            try:
+                await c.send(out)
+            except Exception:
+                self.conns.pop(mid, None)
+
     async def _broadcast(self, room: Room) -> None:
         for uid in list(room.members):
             c = self.conns.get(uid)
             if not c or uid in room.left:
                 continue
             game = room.game.view_for(uid) if room.game else None
-            if game is not None:  # milisegundos que quedan de la ventana (el reloj del cliente arranca de aquí)
-                game["window_ms"] = (max(0, int((room.window_deadline - time.monotonic()) * 1000))
-                                     if room.game.window_open and room.window_deadline else None)
+            if game is not None and room.game.window_open:  # la CPU que no quiere la carta también se ve como "no me sirve"
+                g = room.game
+                no_bot = [b for b in room.bots if b in g.window_claimers() and not self._bot_claims(g, b)]
+                game["window_declined"] = sorted(set(game["window_declined"]) | set(no_bot))
             msg = {"t": "state", "room": self.room_info(room), "game": game}
             try:
                 await c.send(msg)

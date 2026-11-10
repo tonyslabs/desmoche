@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Platform, Pressable } from 'react-native';
 import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { colors, fonts } from '../theme';
 import { parseCard, Suit } from '../rules';
@@ -75,12 +75,31 @@ function CardBack() {
 interface Props { id: string | null; selected?: boolean; faceDown?: boolean; scale?: number; onPress?: () => void; dim?: boolean }
 
 export function PlayingCard({ id, selected, faceDown, scale = 1, onPress, dim }: Props) {
+  const pressScale = useRef(new Animated.Value(1)).current;
+  const lift = useRef(new Animated.Value(selected ? -10 * scale : 0)).current;
+  const previousLift = useRef(selected ? -10 * scale : 0);
+  const animatePress = (toValue: number) => {
+    Animated.spring(pressScale, { toValue, stiffness: 420, damping: 27, mass: 0.6,
+      useNativeDriver: Platform.OS !== 'web', isInteraction: false }).start();
+  };
+  useEffect(() => {
+    const toValue = selected ? -10 * scale : 0;
+    if (previousLift.current === toValue) return;
+    previousLift.current = toValue;
+    Animated.spring(lift, { toValue, stiffness: 190, damping: 23, mass: 0.8,
+      useNativeDriver: Platform.OS !== 'web', isInteraction: false }).start();
+  }, [selected, scale, lift]);
+  useEffect(() => {
+    if (!onPress) pressScale.setValue(1);
+  }, [onPress, pressScale]);
+  useEffect(() => () => { pressScale.stopAnimation(); lift.stopAnimation(); }, [pressScale, lift]);
   const w = CARD_W * scale, h = CARD_H * scale;
   const card = id && !faceDown ? parseCard(id) : null;
   const ink = card && isRed(card.suit) ? colors.cherry : colors.ink;
   const label = card ? card.id.slice(0, -1) : '';
   return (
-    <Pressable onPress={onPress} disabled={!onPress} style={{ width: w, height: h, transform: [{ translateY: selected ? -10 * scale : 0 }], opacity: dim ? 0.55 : 1 }}>
+    <Pressable onPress={onPress} onPressIn={() => animatePress(0.96)} onPressOut={() => animatePress(1)} disabled={!onPress} style={{ width: w, height: h }}>
+      <Animated.View style={{ width: w, height: h, transform: [{ translateY: lift }, { scale: pressScale }] }}>
       <Svg width={w} height={h} viewBox={`0 0 ${CARD_W} ${CARD_H}`}>
         <Rect x={3} y={3} width={61} height={89} rx={6} fill={colors.ink} opacity={0.9} />
         {faceDown ? (
@@ -95,7 +114,10 @@ export function PlayingCard({ id, selected, faceDown, scale = 1, onPress, dim }:
             <G transform="translate(20 46) scale(1.35)"><Path d={SUIT_PATH[card.suit]} fill={ink} /></G>
           </G>
         )}
+        {/* "apagada": se oscurece la propia carta en vez de hacerla translúcida (con opacidad se veía turbia sobre la pila) */}
+        {dim && <Rect x={1.5} y={1.5} width={61} height={89} rx={6} fill={colors.ink} opacity={0.38} />}
       </Svg>
+      </Animated.View>
     </Pressable>
   );
 }

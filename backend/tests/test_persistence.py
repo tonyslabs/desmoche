@@ -33,9 +33,9 @@ def test_win_is_persisted(monkeypatch):
         await hub.handle(b, {"t": "join", "code": code}); await hub.handle(a, {"t": "start"})
         g = next(iter(hub.rooms.values())).game
         w = {"1": a, "2": b}[g.current.id]
-        g.current.hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"); g.stock = cards("JH")
+        g.current.hand = cards("7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H"); g.stock = cards("JH")
         await hub.handle(w, {"t": "draw", "source": "stock"})
-        await hub.handle(w, {"t": "arrange", "melds": [["7S", "7H", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
+        await hub.handle(w, {"t": "arrange", "melds": [["7H", "7S", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
         return g.winner
     winner = asyncio.run(go())
     with Session() as s:
@@ -86,5 +86,5 @@ def test_stake_is_stored_and_ranking_counts_points(monkeypatch):
             s.add_all([GamePlayer(game_id=g.id, user_id=1, seat=0), GamePlayer(game_id=g.id, user_id=2, seat=1)])
         s.commit()
         from app.routers.stats import ranking
-        rows = ranking(None, s)
+        rows = ranking(None, s, "desmoche", "world", 50)["rows"]
     assert [(r["name"], r["wins"], r["points"], r["played"]) for r in rows] == [("Ana", 2, 5, 3), ("Beto", 1, 2, 3)]  # el no_winner no cuenta

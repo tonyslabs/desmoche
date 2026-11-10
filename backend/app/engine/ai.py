@@ -10,7 +10,7 @@ from __future__ import annotations
 from itertools import combinations
 from functools import lru_cache
 
-from .cards import Card, is_valid_meld
+from .cards import Card, is_valid_meld, tidy
 from .game import Game, Player, Rules
 
 
@@ -26,13 +26,13 @@ def candidate_melds(pool: list[Card], rules: Rules) -> list[tuple[int, ...]]:
         for size in (3, 4):
             if size >= rules.min_meld:
                 for combo in combinations(idxs, size):
-                    if is_valid_meld([pool[i] for i in combo], rules.min_meld, rules.max_run, rules.ace):
+                    if is_valid_meld([pool[i] for i in combo], rules.min_meld, rules.max_run, rules.ace, ordered=False):
                         out.append(combo)
     for idxs in by_suit.values():  # escaleras: toda subsecuencia consecutiva posible
         idxs = sorted(idxs, key=lambda i: pool[i].rank)
         for size in range(max(3, rules.min_meld), min(len(idxs), rules.max_run) + 1):
             for combo in combinations(idxs, size):
-                if is_valid_meld([pool[i] for i in combo], rules.min_meld, rules.max_run, rules.ace):
+                if is_valid_meld([pool[i] for i in combo], rules.min_meld, rules.max_run, rules.ace, ordered=False):
                     out.append(combo)
     return out
 
@@ -73,7 +73,7 @@ def best_arrangement(table: list[Card], hand: list[Card], rules: Rules) -> tuple
     res = solve(0, 0)
     if res is None:
         return None
-    return [[pool[j] for j in m] for m in res[1]], res[0]
+    return [tidy([pool[j] for j in m], rules.ace) for m in res[1]], res[0]
 
 
 def _table_cards(p: Player) -> list[Card]:

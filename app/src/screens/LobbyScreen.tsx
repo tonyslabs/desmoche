@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, Text, View, useWindowDimensions } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { Btn, Chip, ErrorBar, Field, Mono, Panel } from '../components/ui';
 import { CardFan } from '../components/CardFan';
-import { Halftone } from '../components/Halftone';
 import { useStore } from '../store';
 import { colors, fonts, space } from '../theme';
 
-export function LobbyScreen() {
-  const { me, room, up, error, send, go, logout } = useStore();
+/** Contenido del lobby de Desmoche (crear sala, jugar contra la CPU, unirse con código, sala de espera). El marco lo pone HomeShell. */
+export function LobbyContent() {
+  const { me, room, error, send } = useStore();
   const { width, height } = useWindowDimensions();
   const wide = width >= 900;
   const compact = !wide && height < 820; // celulares: que todo quepa sin scroll
@@ -21,18 +21,7 @@ export function LobbyScreen() {
   }, [room?.code, room?.started]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.felt }}>
-      <Halftone />
-      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: wide ? 40 : compact ? 12 : space.m }}>
-        {/* barra superior */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 1100, width: '100%', alignSelf: 'center' }}>
-          <View style={{ flex: 1 }}>
-            <Mono color={up ? colors.mustard : colors.cherry}>{up ? '●' : '○'} {me?.display_name}{up ? '' : '  ·  reconectando…'}</Mono>
-          </View>
-          <Btn label="Ranking" tone="mustard" onPress={() => go('ranking')} style={{ paddingVertical: 7, paddingHorizontal: 12 }} />
-          <Btn label="Salir" tone="ghost" onPress={logout} style={{ paddingVertical: 7, paddingHorizontal: 12 }} />
-        </View>
-
+    <View>
         <View style={{ flex: wide ? 1 : undefined, flexDirection: wide ? 'row' : 'column', gap: wide ? 56 : compact ? 10 : 28, maxWidth: 1100, width: '100%', alignSelf: 'center', alignItems: wide ? 'center' : 'stretch', paddingVertical: wide ? 24 : compact ? 4 : 20 }}>
           {/* portada */}
           <View style={{ flex: wide ? 1 : undefined, alignItems: wide ? 'flex-start' : 'center' }}>
@@ -97,7 +86,6 @@ export function LobbyScreen() {
             )}
           </View>
         </View>
-      </ScrollView>
     </View>
   );
 }

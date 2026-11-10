@@ -1,7 +1,7 @@
 import asyncio
 
 from app.engine.cards import cards
-from app.hub import Conn, Hub
+from app.hub import BOT_NAMES, Conn, Hub
 
 
 class Fake:
@@ -45,14 +45,14 @@ def test_full_game_to_win():
         assert a.last()["game"]["players"][1]["hand"] is None  # no ve la mano ajena
         first = g.current.id
         p = g.current
-        p.hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
+        p.hand = cards("7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
         g.stock = cards("JH")
         who = a if first == "a" else b
         other = b if who is a else a
         await hub.handle(other.conn, {"t": "draw", "source": "stock"})
         assert other.last("error")["msg"] == "no es tu turno"
         await hub.handle(who.conn, {"t": "draw", "source": "stock"})
-        await hub.handle(who.conn, {"t": "arrange", "melds": [["7S", "7H", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
+        await hub.handle(who.conn, {"t": "arrange", "melds": [["7H", "7S", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
         st = other.last()["game"]
         assert st["phase"] == "over" and st["winner"] == first
         assert moves == ["draw", "arrange"] and len(finished) == 1
@@ -126,7 +126,9 @@ def test_vs_cpu_plays_a_full_game_and_never_persists():
         a = Fake("a"); await hub.connect(a.conn)
         await hub.handle(a.conn, {"t": "create", "bots": 2, "rules": {"dar_cambio": False, "first_draws_twice": False, "shuffle_ceremony": False, "must_meld_draw": False, "window_secs": 0, "color_win": False}})
         info = a.last()["room"]
-        assert [m["name"] for m in info["members"]] == ["A", "Chele", "Cipote"] and info["members"][1]["bot"]
+        names = [m["name"] for m in info["members"]]
+        assert names[0] == "A" and len(names) == 3 and info["members"][1]["bot"]
+        assert len(set(names[1:])) == 2 and all(n in BOT_NAMES for n in names[1:])  # apodos de la lista, sin repetir
         await hub.handle(a.conn, {"t": "start"})
         room = next(iter(hub.rooms.values()))
         # el humano pasa siempre; las CPU juegan solas hasta que gane una o se acabe
@@ -461,9 +463,9 @@ def test_winner_resets_the_stake_and_no_winner_other_than_stock_out_does_not_ask
         room.stake = 4
         g = room.game
         who = next(f for f in (a, b) if f.conn.user_id == g.current.id)
-        g.current.hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"); g.stock = cards("2C", "JH")
+        g.current.hand = cards("7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H"); g.stock = cards("2C", "JH")
         await hub.handle(who.conn, {"t": "draw", "source": "stock"})
-        await hub.handle(who.conn, {"t": "arrange", "melds": [["7S", "7H", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
+        await hub.handle(who.conn, {"t": "arrange", "melds": [["7H", "7S", "7D"], ["4S", "5S", "6S"], ["8H", "9H", "10H", "JH"]]})
         assert g.winner == who.conn.user_id and room.stake == 1 and room.double is None
         # todos pasan: sin ganador pero sin preguntar por el doble
         await hub.handle(who.conn, {"t": "start"}) if who is a else await hub.handle(a.conn, {"t": "start"})
@@ -507,24 +509,28 @@ async def window_room(n=3, bots=0, secs=0.05, flags=None):
     return hub, fs, next(iter(hub.rooms.values()))
 
 
-def test_window_blocks_stock_then_timer_closes_it_and_clients_get_the_countdown():
+def test_window_has_no_clock_it_stays_open_until_everyone_says_no():
     async def go():
         hub, (a, b), room = await window_room(2, secs=0.15)
         g = room.game
         await hub.handle(a.conn, {"t": "draw", "source": "stock"})
         await hub.handle(a.conn, {"t": "return"})  # no me sirve: cae al descarte y se abre la ventana
         st = b.last()["game"]
-        assert st["window_open"] is True and 0 < st["window_ms"] <= 150 and st["last_discarder"] == "a" and st["turn"] == "b"
+        assert st["window_open"] is True and "window_ms" not in st and st["last_discarder"] == "a" and st["turn"] == "b"
         await hub.handle(b.conn, {"t": "draw", "source": "stock"})
         assert "espera" in b.last("error")["msg"]
-        await asyncio.sleep(0.3)  # vence la ventana
-        assert not g.window_open and b.last()["game"]["window_ms"] is None and b.last()["game"]["window_open"] is False
+        await asyncio.sleep(0.3)  # sin reloj: por mucho que pase el tiempo la ventana sigue abierta
+        assert g.window_open
+        await hub.handle(b.conn, {"t": "draw", "source": "stock"})
+        assert "espera" in b.last("error")["msg"]
+        await hub.handle(b.conn, {"t": "decline"})  # todos dijeron que no: se libera el mazo
+        assert not g.window_open and b.last()["game"]["window_open"] is False
         await hub.handle(b.conn, {"t": "draw", "source": "stock"})
         assert b.last()["game"]["phase"] == "decide"
     run(go())
 
 
-def test_out_of_turn_claim_over_ws_first_click_wins_and_cancels_the_timer():
+def test_out_of_turn_claim_over_ws_first_click_wins():
     async def go():
         hub, (a, b, c), room = await window_room(3, secs=5)
         g = room.game
@@ -540,7 +546,6 @@ def test_out_of_turn_claim_over_ws_first_click_wins_and_cancels_the_timer():
         await hub.handle(c.conn, {"t": "return"})  # c no puede usarla: la regresa y se reabre la ventana
         st = b.last()["game"]
         assert st["window_open"] is True and st["last_discarder"] == "c" and st["turn"] == "c"  # c conserva el turno
-        assert room.window_epoch == g.window_epoch  # temporizador nuevo para la ventana nueva
     run(go())
 
 
@@ -562,7 +567,7 @@ def test_cpu_claims_a_discard_that_completes_its_game_and_ignores_useless_ones()
         await g2_hub.handle(b.conn, {"t": "draw", "source": "stock"})
         await g2_hub.handle(b.conn, {"t": "return"})
         await g2_hub.wait_bots(room2)
-        assert g2.window_open and g2.players[1].melds == [] and g2.discard == cards("5S")  # no le sirve: no se mueve
+        assert not g2.window_open and g2.players[1].melds == [] and cards("5S")[0] not in g2.players[1].hand  # no le sirve: no la agarra y la ventana no traba la mesa
     run(go())
 
 
@@ -620,7 +625,7 @@ def test_room_rules_are_strictly_validated():
     run(go())
 
 
-def test_no_me_sirve_from_everyone_closes_the_window_early_and_unlocks_the_stock():
+def test_no_me_sirve_from_everyone_closes_the_window_and_unlocks_the_stock():
     async def go():
         hub, (a, b, c), room = await window_room(3, secs=30)
         g = room.game
@@ -629,7 +634,7 @@ def test_no_me_sirve_from_everyone_closes_the_window_early_and_unlocks_the_stock
         await hub.handle(b.conn, {"t": "decline"})
         assert g.window_open and b.last()["game"]["window_declined"] == ["b"]  # falta c
         await hub.handle(c.conn, {"t": "decline"})
-        assert not g.window_open and b.last()["game"]["window_ms"] is None  # todos dijeron que no: se acaba la espera
+        assert not g.window_open  # todos dijeron que no: se libera el mazo
         await hub.handle(b.conn, {"t": "draw", "source": "stock"})
         assert b.last()["game"]["phase"] == "decide"
     run(go())
@@ -650,4 +655,59 @@ def test_decline_by_the_human_closes_the_window_the_cpu_opened():
         assert not g.window_open
         await hub.handle(a.conn, {"t": "draw", "source": "stock"})
         assert a.last()["game"]["phase"] == "decide"
+    run(go())
+
+
+def test_window_does_not_hang_when_only_cpus_could_grab_it_and_none_wants_it():
+    async def go():
+        hub, (a,), room = await window_room(1, bots=1, secs=5, flags={"must_meld_draw": True})
+        g = room.game
+        g.players[1].hand = cards("2S", "9H", "KC", "4D", "8D", "QH", "JD", "3C", "6H")
+        g.stock = cards("AD", "7C")  # a roba el 7C (arriba), que a la CPU no le sirve
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        await hub.handle(a.conn, {"t": "return"})
+        st = a.last()["game"]
+        assert st["window_open"] is False and st["discard_n"] == 1  # sin nadie que la quiera, el mazo se libera al instante
+    run(go())
+
+
+def test_hand_only_meld_is_legal_before_drawing_and_keeps_the_turn_phase():
+    async def go():
+        hub, (a, b), room = await window_room(2, secs=0)
+        g = room.game
+        g.current.hand = cards("7S", "7H", "7C", "2D", "4D", "9C", "KH", "QS", "JD")
+        await hub.handle(a.conn, {"t": "arrange", "melds": [["7S", "7H", "7C"]]})
+        assert g.phase == "draw" and len(g.current.melds) == 1 and len(g.current.hand) == 6  # antes de robar, sin gastar el robo
+        await hub.handle(a.conn, {"t": "draw", "source": "stock"})
+        assert a.last()["game"]["phase"] == "decide"
+    run(go())
+
+
+def test_chat_presets_reach_the_whole_table_and_nothing_else_does():
+    async def go():
+        hub, (a, b), room = await window_room(2, secs=0)
+        chats = lambda f: [m for m in f.msgs if m["t"] == "chat"]
+        await hub.handle(a.conn, {"t": "chat", "k": 2})
+        assert chats(b)[-1]["text"] == "Movetee" and chats(b)[-1]["from"] == "a" and chats(a)  # le llega a todos, también a quien lo mandó
+        n = len(chats(b))
+        await hub.handle(a.conn, {"t": "chat", "k": 0})  # dentro del enfriamiento: se ignora
+        assert len(chats(b)) == n
+        for bad in (3, -1, "0", True, None):
+            await hub.handle(b.conn, {"t": "chat", "k": bad})
+            assert b.last("error")
+    run(go())
+
+
+def test_free_text_chat_is_cleaned_limited_and_rate_limited():
+    async def go():
+        hub, (a, b), room = await window_room(2, secs=0)
+        chats = lambda f: [m for m in f.msgs if m["t"] == "chat"]
+        await hub.handle(a.conn, {"t": "chat", "text": "  qué   buena\n jugada  "})
+        assert chats(b)[-1]["text"] == "qué buena jugada" and chats(b)[-1]["from"] == "a"
+        n = len(chats(b))
+        await hub.handle(a.conn, {"t": "chat", "text": "otra"})  # dentro del enfriamiento: se ignora
+        assert len(chats(b)) == n
+        for bad in ("", "   ", "x" * 81, "hola\x00", 5, None, ["hola"]):
+            await hub.handle(b.conn, {"t": "chat", "text": bad})
+            assert b.last("error")
     run(go())

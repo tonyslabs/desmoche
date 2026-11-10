@@ -10,8 +10,8 @@ def test_deck_52_unique():
 
 
 def test_sets():
-    assert is_set(cards("7S", "7H", "7D"))
-    assert is_set(cards("7S", "7H", "7D", "7C"))
+    assert is_set(cards("7H", "7S", "7D"))
+    assert is_set(cards("7H", "7S", "7D", "7C"))
     assert not is_set(cards("7S", "7H"))
     assert not is_set(cards("7S", "7S", "7D"))  # palo repetido
     assert not is_set(cards("7S", "7H", "8D"))
@@ -52,17 +52,17 @@ def test_turn_flow_and_discard():
 
 def test_win_by_ten_on_table():
     # 9 en mano + roba 10ª: 777 + 456 de picas + 8H9H10H JH(4) = 3+3+4 = 10
-    hand = ["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"]
+    hand = ["7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H"]
     g = mk([hand, ["3S"]], stock=("JH",))
     g.draw_stock("a")
-    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    g.arrange("a", [cards("7H", "7S", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
     assert g.phase == "over" and g.winner == "a"
 
 
 def test_no_win_with_nine():
-    g = mk([["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["3S"]], stock=("KC",))
+    g = mk([["7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["3S"]], stock=("KC",))
     g.draw_stock("a")
-    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H")])
+    g.arrange("a", [cards("7H", "7S", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H")])
     assert g.phase == "play" and g.winner is None
     g.discard_card("a", Card.parse("KC"))
 
@@ -70,17 +70,17 @@ def test_no_win_with_nine():
 def test_desmoche_valid_and_invalid():
     # mesa: escalera 4-5-6-7 de picas y trío de 7. Desmoche: el 7S pasa al trío -> 4-5-6 + 7S7H7D7C
     g = mk([["7C", "KD", "2D"], ["3S"]], stock=("9C",))
-    g.players[0].melds = [cards("4S", "5S", "6S", "7S"), cards("7H", "7D", "7C")]
+    g.players[0].melds = [cards("4S", "5S", "6S", "7S"), cards("7H", "7C", "7D")]
     g.players[0].hand = cards("KD", "2D", "AC")
     g.draw_stock("a")
     # inválido: dejar la escalera en 4-5 (2 cartas)
     with pytest.raises(RuleError):
-        g.arrange("a", [cards("4S", "5S"), cards("6S", "7S", "7H", "7D", "7C")])
+        g.arrange("a", [cards("4S", "5S"), cards("6S", "7H", "7S", "7D", "7C")])
     # inválido: quitar cartas de la mesa
     with pytest.raises(RuleError):
         g.arrange("a", [cards("4S", "5S", "6S")])
     # válido: 4-5-6 de picas y 7S + trío de 7 pasa a cuarteto
-    g.arrange("a", [cards("4S", "5S", "6S"), cards("7S", "7H", "7D", "7C")])
+    g.arrange("a", [cards("4S", "5S", "6S"), cards("7H", "7S", "7D", "7C")])
     assert len(g.players[0].melds) == 2
 
 
@@ -88,12 +88,12 @@ def test_arrange_requires_cards_in_hand():
     g = mk([["KD", "2D", "AC"], ["3S"]], stock=("9C",))
     g.draw_stock("a")
     with pytest.raises(RuleError):
-        g.arrange("a", [cards("7S", "7H", "7D")])
+        g.arrange("a", [cards("7H", "7S", "7D")])
 
 
 def test_extend_other():
     g = mk([["KD", "2D", "AC"], ["3S"]], stock=("4H",))
-    g.players[1].melds = [cards("7S", "7H", "7D")]
+    g.players[1].melds = [cards("7H", "7S", "7D")]
     g.players[0].hand = cards("7C", "2D", "AC")
     g.draw_stock("a")
     with pytest.raises(RuleError):
@@ -101,7 +101,7 @@ def test_extend_other():
     g.extend_other("a", "b", 0, cards("7C"))
     assert len(g.players[1].melds[0]) == 4
     g2 = mk([["7C"], ["3S"]], stock=("4H",), rules=Rules(extend_others=False, dar_cambio=False))
-    g2.players[1].melds = [cards("7S", "7H", "7D")]
+    g2.players[1].melds = [cards("7H", "7S", "7D")]
     g2.draw_stock("a")
     with pytest.raises(RuleError):
         g2.extend_other("a", "b", 0, cards("7C"))
@@ -184,18 +184,18 @@ def test_everyone_passes_ends_without_winner():
 
 def test_last_active_player_can_still_win_after_others_pass():
     g = mk3()
-    g.players[2].hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
+    g.players[2].hand = cards("7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
     g.stock = cards("JH")
     g.pass_turn("a"); g.pass_turn("b")
     g.draw_stock("c")
-    g.arrange("c", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    g.arrange("c", [cards("7H", "7S", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
     assert g.phase == "over" and g.winner == "c"
     assert g.players[0].passed and g.players[1].passed  # quienes pasaron simplemente no ganaron
 
 
 def test_passed_players_melds_can_still_be_extended_by_others():
     g = mk3()
-    g.players[0].melds = cards("7S", "7H", "7D")[:3] and [cards("7S", "7H", "7D")]
+    g.players[0].melds = cards("7H", "7S", "7D")[:3] and [cards("7H", "7S", "7D")]
     g.pass_turn("a")
     g.players[1].hand = cards("7C", "2D", "AC")
     g.draw_stock("b")
@@ -295,10 +295,10 @@ def test_first_turn_after_dar_cambio():
 # ---------- abandonar la mesa ----------
 def test_abandon_on_my_turn_passes_turn_and_keeps_melds():
     g = mk3()
-    g.players[0].melds = [cards("7S", "7H", "7D")]
+    g.players[0].melds = [cards("7H", "7S", "7D")]
     g.abandon("a")  # le tocaba a a
     p = g.players[0]
-    assert p.left and p.passed and p.melds == [cards("7S", "7H", "7D")]  # sus juegos se quedan en la mesa
+    assert p.left and p.passed and p.melds == [cards("7H", "7S", "7D")]  # sus juegos se quedan en la mesa
     assert g.current.id == "b" and g.phase == "draw"
     with pytest.raises(RuleError):
         g.draw_stock("a")
@@ -333,11 +333,11 @@ def test_abandon_during_dar_cambio_does_not_block_the_swap():
 
 def test_abandoner_still_counts_as_loser_when_someone_wins():
     g = mk3()
-    g.players[2].hand = cards("7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
+    g.players[2].hand = cards("7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H")
     g.stock = cards("JH")
     g.abandon("a"); g.pass_turn("b")
     g.draw_stock("c")
-    g.arrange("c", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    g.arrange("c", [cards("7H", "7S", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
     assert g.winner == "c" and g.players[0].left
 
 
@@ -364,18 +364,20 @@ def test_stock_draw_asks_if_it_serves_and_no_goes_to_discard():
     assert g.current.id == "b" and g.phase == "draw"
 
 
-def test_keep_requires_a_meld_with_that_card_then_pay():
-    g = mkp(["4C", "6C", "KD"], ["3C", "4D", "5C"])
+def test_keep_allows_other_melds_before_placing_pending_then_pay():
+    g = mkp(["4C", "6C", "KD", "7H", "7S", "7D"], ["3C", "4D", "5C"])
     g.draw_stock("a"); g.keep_card("a")
     assert g.phase == "meld"
-    with pytest.raises(RuleError, match="debe incluir la carta que levantaste"):
-        g.arrange("a", [])  # bajar otra cosa no vale
+    g.arrange("a", [cards("7H", "7S", "7D")])
+    assert g.players[0].melds == [cards("7H", "7S", "7D")]
+    assert g.phase == "meld" and g.pending == Card.parse("5C")
+    assert Card.parse("5C") in g.players[0].hand
     with pytest.raises(RuleError, match="resuelve la carta"):
         g.discard_card("a", Card.parse("KD"))
-    g.arrange("a", [cards("4C", "5C", "6C")])
+    g.arrange("a", [cards("7H", "7S", "7D"), cards("4C", "5C", "6C")])
     assert g.phase == "play" and g.pending is None  # ya bajó: ahora le toca pagar
     g.discard_card("a", Card.parse("KD"))  # pagar
-    assert g.current.id == "b" and g.discard == cards("KD") and g.players[0].table_count() == 3
+    assert g.current.id == "b" and g.discard == cards("KD") and g.players[0].table_count() == 6
 
 
 def test_keep_but_no_meld_possible_can_return_it():
@@ -388,14 +390,16 @@ def test_keep_but_no_meld_possible_can_return_it():
 
 
 def test_discard_draw_commits_to_a_meld_or_returns_it():
-    g = mkp(["4C", "6C", "KD", "7S", "7H", "7D"], ["3D"], ["5C"])
+    g = mkp(["4C", "6C", "KD", "7H", "7S", "7D"], ["3D"], ["5C"])
     g.draw_discard("a")
     assert g.phase == "meld" and g.pending == Card.parse("5C")  # del descarte no se pregunta: ya está comprometido
     with pytest.raises(RuleError):
         g.keep_card("a")
-    with pytest.raises(RuleError, match="debe incluir la carta que levantaste"):
-        g.arrange("a", [cards("7S", "7H", "7D")])  # un juego cualquiera sin la carta no vale
-    g.arrange("a", [cards("4C", "5C", "6C"), cards("7S", "7H", "7D")])
+    g.arrange("a", [cards("7H", "7S", "7D")])
+    assert g.players[0].melds == [cards("7H", "7S", "7D")]
+    assert g.phase == "meld" and g.pending == Card.parse("5C")
+    assert Card.parse("5C") in g.players[0].hand
+    g.arrange("a", [cards("4C", "5C", "6C"), cards("7H", "7S", "7D")])
     assert g.phase == "play" and g.discard == []
     # y regresar la carta tomada del descarte la deja otra vez arriba, sin ganar nada
     g2 = mkp(["KS", "QD", "2H"], ["3D"], ["5C"])
@@ -412,10 +416,13 @@ def test_discard_draw_commits_to_a_meld_or_returns_it():
 
 def test_pending_card_can_be_pasted_on_someone_elses_meld():
     g = mkp(["3C", "2D", "AC"], ["3D", "4D", "7C"])
-    g.players[1].melds = [cards("7S", "7H", "7D"), cards("4C", "5C", "6C")]
+    g.players[1].melds = [cards("7H", "7S", "7D"), cards("4C", "5C", "6C")]
     g.draw_stock("a"); g.keep_card("a")
-    with pytest.raises(RuleError, match="bajar la carta que levantaste"):
-        g.extend_other("a", "b", 1, cards("3C"))  # extensión válida (3C-4C-5C-6C) pero no es la carta levantada
+    g.extend_other("a", "b", 1, cards("3C"), at="start")
+    assert g.players[1].melds[1] == cards("3C", "4C", "5C", "6C")
+    assert Card.parse("3C") not in g.players[0].hand
+    assert g.phase == "meld" and g.pending == Card.parse("7C")
+    assert Card.parse("7C") in g.players[0].hand
     g.extend_other("a", "b", 0, cards("7C"))
     assert g.phase == "play" and len(g.players[1].melds[0]) == 4
 
@@ -430,9 +437,9 @@ def test_flag_off_restores_plain_draw_and_botar_ends_the_cycle():
 
 
 def test_winning_with_the_card_you_just_took():
-    g = mkp(["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["JH"])
+    g = mkp(["7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["JH"])
     g.draw_stock("a"); g.keep_card("a")
-    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    g.arrange("a", [cards("7H", "7S", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
     assert g.phase == "over" and g.winner == "a"  # 10 abajo: se gana sin pagar
 
 
@@ -457,9 +464,9 @@ def test_hand_ends_without_winner_when_stock_runs_out():
 
 
 def test_last_card_can_still_win_the_hand():
-    g = mkp(["7S", "7H", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["JH"])
+    g = mkp(["7H", "7S", "7D", "4S", "5S", "6S", "8H", "9H", "10H"], ["JH"])
     g.draw_stock("a"); g.keep_card("a")
-    g.arrange("a", [cards("7S", "7H", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
+    g.arrange("a", [cards("7H", "7S", "7D"), cards("4S", "5S", "6S"), cards("8H", "9H", "10H", "JH")])
     assert g.winner == "a" and g.end_reason == "win"
 
 
@@ -740,3 +747,59 @@ def test_decline_marks_the_player_and_resets_with_each_window():
     g.close_window()
     g.decline_window("p1")  # ya no hay ventana: se ignora
     assert g.window_declined == set()
+
+
+@pytest.mark.parametrize("group", [("7S", "7H", "7D"), ("7S", "7C", "7H", "7D")])
+def test_set_requires_alternating_colors(group):
+    g = mk([list(group), ["3S"]])
+    g.draw_stock("a")
+    hand = list(g.players[0].hand)
+    with pytest.raises(RuleError, match="intercalados"):
+        g.arrange("a", [cards(*group)])
+    assert g.players[0].hand == hand and g.players[0].melds == []
+
+
+@pytest.mark.parametrize("base,extra,at,expected", [
+    (("7S", "7H", "7C"), "7D", "start", ("7D", "7S", "7H", "7C")),
+    (("7S", "7H", "7C"), "7D", "end", ("7H", "7S", "7D", "7C")),
+    (("7H", "7S", "7D"), "7C", "start", ("7H", "7C", "7D", "7S")),
+    (("7H", "7S", "7D"), "7C", "end", ("7H", "7S", "7D", "7C")),
+])
+def test_extend_other_set_at_either_end(base, extra, at, expected):
+    g = mk([[extra, "KD"], ["3S"]])
+    g.players[1].melds = [cards(*base)]
+    g.draw_stock("a")
+    g.extend_other("a", "b", 0, cards(extra), at=at)
+    assert g.players[1].melds == [cards(*expected)]
+    assert is_set(g.players[1].melds[0])
+    assert Card.parse(extra) not in g.players[0].hand
+
+
+@pytest.mark.parametrize("unordered,expected", [
+    (("AH", "KH", "QH"), ("QH", "KH", "AH")),
+    (("3H", "AH", "2H"), ("AH", "2H", "3H")),
+])
+def test_arrange_normalizes_runs_ascending(unordered, expected):
+    g = mk([list(unordered), ["3S"]])
+    g.draw_stock("a")
+    g.arrange("a", [cards(*unordered)])
+    assert g.players[0].melds == [cards(*expected)]
+
+
+@pytest.mark.parametrize("action", ["arrange", "extend"])
+def test_return_pending_after_placing_other_hand_cards(action):
+    g = mkp(["7H", "7S", "7D", "3C", "KD"], ["4D", "5C"])
+    g.players[1].melds = [cards("4C", "5C", "6C")]
+    g.draw_stock("a"); g.keep_card("a")
+    if action == "arrange":
+        g.arrange("a", [cards("7H", "7S", "7D")])
+    else:
+        g.extend_other("a", "b", 0, cards("3C"), at="start")
+    assert g.phase == "meld" and g.pending == Card.parse("5C")
+    g.return_card("a")
+    assert g.pending is None and g.phase == "draw" and g.current.id == "b"
+    assert g.discard == cards("5C") and Card.parse("5C") not in g.players[0].hand
+    if action == "arrange":
+        assert g.players[0].melds == [cards("7H", "7S", "7D")]
+    else:
+        assert g.players[1].melds == [cards("3C", "4C", "5C", "6C")]

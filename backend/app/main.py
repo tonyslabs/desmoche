@@ -11,11 +11,13 @@ from . import persistence
 from .auth import decode_access_token
 from .config import Settings
 from .db import SessionLocal
+from .games_registry import router as games_router
 from .hub import Hub
 from .models import User
 from .routers.admin import router as admin_router
 from .routers.auth import router as auth_router
 from .routers.oauth import router as oauth_router
+from .routers.social import router as social_router
 from .routers.stats import router as stats_router
 from .ws import make_ws_router
 
@@ -39,7 +41,7 @@ def create_app() -> FastAPI:
     app = FastAPI(title="Desmoche", docs_url="/docs" if DEV else None, redoc_url=None, openapi_url="/openapi.json" if DEV else None)
     origins = Settings().CORS_ORIGINS
     if origins:
-        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"],
+        app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST", "PATCH", "DELETE"],
                            allow_headers=["Authorization", "Content-Type"])
     hub = Hub(on_move=persistence.on_move, on_finish=persistence.on_finish, on_start=persistence.on_start)
     app.state.hub = hub
@@ -52,6 +54,8 @@ def create_app() -> FastAPI:
     app.include_router(oauth_router)
     app.include_router(admin_router)
     app.include_router(stats_router)
+    app.include_router(games_router)
+    app.include_router(social_router)
     app.include_router(make_ws_router(hub, _authenticate))
     return app
 
