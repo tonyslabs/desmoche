@@ -1,0 +1,74 @@
+{
+  "name": "desmoche-desktop",
+  "version": "1.0.0",
+  "description": "Desmoche para escritorio (Windows y Linux): el juego en su propia ventana.",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "darius",
+  "homepage": "https://desmoche.drskxll.io",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64",
+    "dist:linux": "electron-builder --linux --x64",
+    "dist": "electron-builder --win --linux --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.drskxll.desmoche",
+    "productName": "Desmoche",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "offline.html",
+      "icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.png",
+      "signAndEditExecutable": false,
+      "artifactName": "Desmoche-${version}-windows-x64.${ext}"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icon.png",
+      "category": "Game",
+      "artifactName": "Desmoche-${version}-linux-x64.${ext}"
+    },
+    "portable": {
+      "artifactName": "Desmoche-${version}-windows-x64.${ext}"
+    }
+  }
+}

@@ -11,3 +11,8 @@ app/dist/
 app/.expo/
 *.keystore
 *.jks
+
+# artefactos de release (instaladores): pesados, no van a git
+release/
+desktop/node_modules/
+desktop/dist/

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Desmoche</title>
+<style>
+  html,body{margin:0;height:100%;background:#0B2A66;color:#EAF0FF;font-family:system-ui,sans-serif}
+  main{height:100%;display:grid;place-content:center;text-align:center;gap:14px;padding:24px}
+  h1{margin:0;font-size:56px;letter-spacing:-2px;color:#FBF8F0} h1 b{color:#D7263D}
+  p{margin:0;color:#8FA6DA;max-width:46ch} code{color:#FFC83D}
+  button{justify-self:center;font:700 14px monospace;letter-spacing:1px;padding:12px 22px;border:2px solid #14110F;border-radius:6px;background:#D7263D;color:#FBF8F0;box-shadow:3px 3px 0 #14110F;cursor:pointer}
+</style></head>
+<body><main>
+  <h1>Des<b>moche</b></h1>
+  <p>No pudimos conectar con el juego. Revisa tu internet y vuelve a intentar.</p>
+  <p id="d"></p>
+  <button onclick="location.href=new URLSearchParams(location.search).get('u')||'https://desmoche.drskxll.io'">REINTENTAR</button>
+</main>
+<script>document.getElementById('d').textContent=new URLSearchParams(location.search).get('d')||''</script>
+</body></html>
