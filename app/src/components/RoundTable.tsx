@@ -285,10 +285,14 @@ export function RoundTable({ seats, me, center, actions, box }: Props) {
         const rot = slot ? (slot === 'top' ? 180 : slot === 'left' ? 90 : -90) : (Math.atan2(cx - x, y - cy) * 180) / Math.PI;
         // asientos de los lados: el bloque (mano + juegos girados) es alto, así que sube para quedar dentro del óvalo
         const side = Math.abs(Math.cos((rot * Math.PI) / 180)) < 0.5;
-        const topPx = slot ? (slot === 'top' ? tm + 10 * u : cy - (H - 2 * tm) * 0.27) : Math.max(4, y - (30 + 70 * Math.abs(Math.sin((rot * Math.PI) / 180))) * k);
         const fan = s.handCount === undefined ? null : fanLayout(n, 64 * cardScale, 92 * cardScale);
         // alto real que ocupa la mano ya girada (+ el texto "n en mano")
-        const handBoxH = fan ? Math.abs(fan.w * Math.sin((rot * Math.PI) / 180)) + Math.abs(fan.h * Math.cos((rot * Math.PI) / 180)) + 20 : 0;
+        const fanBoxH = fan ? Math.abs(fan.w * Math.sin((rot * Math.PI) / 180)) + Math.abs(fan.h * Math.cos((rot * Math.PI) / 180)) : 0;
+        const handBoxH = fan ? fanBoxH + 20 : 0;
+        // asientos de los lados: la mano queda a la altura de SU silla (que está a media mesa), no más arriba
+        const nameH = (narrow ? 13 : 18) * Math.min(u, 1.35) * 1.3 + (s.note ? 14 : 0);
+        const sideTop = cy - (nameH + 4 + fanBoxH / 2);
+        const topPx = slot ? (slot === 'top' ? tm + 10 * u : Math.max(tm * 0.4, sideTop)) : Math.max(4, y - (30 + 70 * Math.abs(Math.sin((rot * Math.PI) / 180))) * k);
         const handEl = s.handCount === undefined || !fan ? null : (() => {
           const f = fan;
           return (
@@ -333,14 +337,14 @@ export function RoundTable({ seats, me, center, actions, box }: Props) {
           );
         })();
         return (
-          <Anchor key={s.id} id={`seat:${s.id}`} style={{ position: 'absolute', left, top: topPx, width: bw, alignItems: 'center', opacity: dim ? 0.45 : 1 }}>
-            {s.bubble ? <ChatBubble text={s.bubble} /> : null}
+          <Anchor key={s.id} id={`seat:${s.id}`} style={{ position: 'absolute', left, top: topPx, width: bw, alignItems: slot === 'left' ? 'flex-start' : slot === 'right' ? 'flex-end' : 'center', opacity: dim ? 0.45 : 1 }}>
+            {s.bubble ? <View pointerEvents="none" style={{ position: 'absolute', top: -38, left: 0, right: 0, alignItems: 'center', zIndex: 20 }}><ChatBubble text={s.bubble} /></View> : null}
             {s.handCount === undefined ? (
               <Avatar name={s.name} active={s.active} badge={s.badge} size={avatar} />
             ) : null}
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: s.handCount === undefined ? 6 : 0 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: s.handCount === undefined ? 6 : 0, flexShrink: 0 }}>
               {s.handCount !== undefined && s.active && <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.tableAccent }} />}
-              <Text numberOfLines={1} style={{ fontFamily: fonts.displayMid, fontSize: (narrow ? 13 : 18) * Math.min(u, 1.35), color: s.active ? colors.tableAccent : colors.tableInk, maxWidth: SW - 20 }}>{s.name}</Text>
+              <Text numberOfLines={1} style={{ fontFamily: fonts.displayMid, fontSize: (narrow ? 13 : 18) * Math.min(u, 1.35), color: s.active ? colors.tableAccent : colors.tableInk, maxWidth: SW - 10, flexShrink: 0 }}>{s.name}</Text>
             </View>
             {s.note ? <Text style={{ fontFamily: fonts.mono, fontSize: 10, color: colors.tableMute, marginTop: 1, textAlign: 'center' }}>{s.note}</Text> : null}
             {wideTop ? (

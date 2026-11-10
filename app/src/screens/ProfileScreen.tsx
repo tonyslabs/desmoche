@@ -120,7 +120,7 @@ export function ProfileScreen({ userId, onBack, onOpenProfile, embedded }: { use
 
           <SectionTitle>Últimas partidas</SectionTitle>
           {p.recent.length === 0 ? (
-            <StateBox kind="empty" emoji="🂡" msg={mine ? 'Todavía no has jugado. ¡Repartí una mano y arrancá tu historia!' : `${p.name} todavía no tiene partidas.`} />
+            <StateBox kind="empty" icon="cards" msg={mine ? 'Todavía no has jugado. ¡Repartí una mano y arrancá tu historia!' : `${p.name} todavía no tiene partidas.`} />
           ) : (
             <View style={{ gap: 8 }}>
               {p.recent.map((g, i) => {

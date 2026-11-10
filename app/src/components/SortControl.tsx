@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, Text, View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import { colors, fonts, hardShadow } from '../theme';
+import { txt } from '../glyphs';
+import { GatherIcon, SuitIcon, TriIcon } from './Icons';
 
 const ND = Platform.OS !== 'web';
 
@@ -31,7 +33,7 @@ export function SortButton({ open, onPress, badge }: { open: boolean; onPress: (
   );
 }
 
-interface Opt { key: string; label: string; hint: string; glyph: string; disabled?: boolean; onPress: () => void }
+interface Opt { key: string; label: string; hint: string; glyph: React.ReactNode; disabled?: boolean; onPress: () => void }
 
 /** Un botón de la barra: sube con resorte al entrar, se hunde al tocarlo y "salta" al ejecutarse. */
 function Tool({ o, index, active, onFocus }: { o: Opt; index: number; active: boolean; onFocus: () => void }) {
@@ -66,7 +68,7 @@ function Tool({ o, index, active, onFocus }: { o: Opt; index: number; active: bo
         style={[{ alignItems: 'center', gap: 5, paddingVertical: 8, paddingHorizontal: 2, backgroundColor: active ? colors.mustard : colors.paper, borderWidth: 2, borderColor: colors.ink, borderRadius: 8 }, hardShadow as object]}
       >
         <View style={{ width: 34, height: 34, borderRadius: 8, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ fontFamily: fonts.monoBold, fontSize: 15, color: colors.mustard }}>{o.glyph}</Text>
+          {typeof o.glyph === 'string' ? <Text style={{ fontFamily: fonts.monoBold, fontSize: 15, color: colors.mustard }}>{o.glyph}</Text> : o.glyph}
         </View>
         <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontFamily: fonts.monoBold, fontSize: 11, color: colors.ink }}>{o.label}</Text>
       </Pressable>
@@ -91,14 +93,14 @@ export function SortPanel({ selCount, onSuit, onRank, onMove, onGather, onClose 
   const slide = useRef(new Animated.Value(0)).current;
   useEffect(() => { Animated.spring(slide, { toValue: 1, friction: 8, tension: 120, useNativeDriver: ND }).start(); }, []);
   const opts: Opt[] = [
-    { key: 'suit', label: 'Por palo', glyph: '♠♥', hint: 'Agrupa tu mano por palo (♠ ♥ ♦ ♣), de menor a mayor.', onPress: onSuit },
+    { key: 'suit', label: 'Por palo', glyph: <View style={{ flexDirection: 'row', gap: 1 }}><SuitIcon suit="S" size={15} color={colors.mustard} /><SuitIcon suit="H" size={15} color={colors.mustard} /></View>, hint: 'Agrupa tu mano por palo (♠ ♥ ♦ ♣), de menor a mayor.', onPress: onSuit },
     { key: 'rank', label: 'Por valor', glyph: '77', hint: 'Junta las cartas iguales: 7 7 7 · K K.', onPress: onRank },
-    { key: 'left', label: 'Mover', glyph: '◀', hint: none ? 'Primero toca las cartas que quieras mover.' : `Mueve ${selCount === 1 ? 'la carta elegida' : 'las elegidas'} un lugar a la izquierda.`, disabled: none, onPress: () => onMove(-1) },
-    { key: 'right', label: 'Mover', glyph: '▶', hint: none ? 'Primero toca las cartas que quieras mover.' : `Mueve ${selCount === 1 ? 'la carta elegida' : 'las elegidas'} un lugar a la derecha.`, disabled: none, onPress: () => onMove(1) },
-    { key: 'gather', label: 'Juntar', glyph: '⟷', hint: selCount < 2 ? 'Elige 2 o más cartas para pegarlas una al lado de otra.' : 'Deja las cartas elegidas una al lado de otra.', disabled: selCount < 2, onPress: onGather },
+    { key: 'left', label: 'Mover', glyph: <TriIcon dir="left" size={20} color={colors.mustard} />, hint: none ? 'Primero toca las cartas que quieras mover.' : `Mueve ${selCount === 1 ? 'la carta elegida' : 'las elegidas'} un lugar a la izquierda.`, disabled: none, onPress: () => onMove(-1) },
+    { key: 'right', label: 'Mover', glyph: <TriIcon dir="right" size={20} color={colors.mustard} />, hint: none ? 'Primero toca las cartas que quieras mover.' : `Mueve ${selCount === 1 ? 'la carta elegida' : 'las elegidas'} un lugar a la derecha.`, disabled: none, onPress: () => onMove(1) },
+    { key: 'gather', label: 'Juntar', glyph: <GatherIcon size={22} color={colors.mustard} />, hint: selCount < 2 ? 'Elige 2 o más cartas para pegarlas una al lado de otra.' : 'Deja las cartas elegidas una al lado de otra.', disabled: selCount < 2, onPress: onGather },
   ];
   const cur = opts.find(o => o.key === focus);
-  const caption = cur ? cur.hint : none ? 'Tip: toca cartas de tu mano para elegirlas y poder moverlas o juntarlas.' : `${selCount} carta${selCount === 1 ? '' : 's'} elegida${selCount === 1 ? '' : 's'}.`;
+  const caption = txt(cur ? cur.hint : none ? 'Tip: toca cartas de tu mano para elegirlas y poder moverlas o juntarlas.' : `${selCount} carta${selCount === 1 ? '' : 's'} elegida${selCount === 1 ? '' : 's'}.`);
   return (
     <Animated.View style={[{ backgroundColor: colors.paperDark, borderWidth: 2, borderColor: colors.ink, borderRadius: 10, padding: 10, gap: 8, opacity: slide, transform: [{ translateY: slide.interpolate({ inputRange: [0, 1], outputRange: [24, 0] }) }] }, hardShadow as object]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

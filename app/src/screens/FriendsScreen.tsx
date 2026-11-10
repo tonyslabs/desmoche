@@ -61,7 +61,7 @@ export function FriendsScreen({ onOpenProfile, onBack, embedded }: { onOpenProfi
         <View style={{ gap: 8, marginBottom: 8 }}>
           {searching && results === null ? <StateBox kind="loading" msg="Buscando…" /> : null}
           {searchErr ? <StateBox kind="error" msg={searchErr} onRetry={() => runSearch(term)} /> : null}
-          {!searchErr && results?.length === 0 && !searching ? <StateBox kind="empty" emoji="🔍" msg={`Nadie se llama "${term}" por aquí. Probá con otro nombre.`} /> : null}
+          {!searchErr && results?.length === 0 && !searching ? <StateBox kind="empty" icon="search" msg={`Nadie se llama "${term}" por aquí. Probá con otro nombre.`} /> : null}
           {!searchErr && results?.map(u => (
             <UserRow key={u.id} user={u} onPress={() => onOpenProfile(u.id)}><Actions u={u} /></UserRow>
           ))}
@@ -95,7 +95,7 @@ export function FriendsScreen({ onOpenProfile, onBack, embedded }: { onOpenProfi
           </>}
           <SectionTitle>{`Mis amigos · ${data.friends.length}`}</SectionTitle>
           {data.friends.length === 0 ? (
-            <StateBox kind="empty" emoji="🤝" msg="Aún no tenés amigos agregados. Buscá a tu gente arriba y armen una partida." />
+            <StateBox kind="empty" icon="people" msg="Aún no tenés amigos agregados. Buscá a tu gente arriba y armen una partida." />
           ) : (
             <View style={{ gap: 8 }}>
               {data.friends.map(u => <UserRow key={u.id} user={u} onPress={() => onOpenProfile(u.id)} />)}

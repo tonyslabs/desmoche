@@ -1,3 +1,4 @@
+import { StateIcon, StateIconName } from '../Icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Platform, RefreshControl, ScrollView, Text, View, ViewStyle, NativeScrollEvent, LayoutChangeEvent, NativeSyntheticEvent } from 'react-native';
 import { Halftone } from '../Halftone';
@@ -90,7 +91,7 @@ export function Page({ title, onBack, maxWidth = 760, children, footer, refreshi
 }
 
 /** Cargando / error con reintentar / vacío, sobre la mesa (texto claro). */
-export function StateBox({ kind, msg, onRetry, emoji }: { kind: 'loading' | 'error' | 'empty'; msg?: string; onRetry?: () => void; emoji?: string }) {
+export function StateBox({ kind, msg, onRetry, icon }: { kind: 'loading' | 'error' | 'empty'; msg?: string; onRetry?: () => void; icon?: StateIconName }) {
   const pulse = useRef(new Animated.Value(0.4)).current;
   useEffect(() => {
     if (kind !== 'loading') return;
@@ -106,7 +107,7 @@ export function StateBox({ kind, msg, onRetry, emoji }: { kind: 'loading' | 'err
         <Animated.Text style={{ fontFamily: fonts.monoBold, fontSize: 13, color: colors.ink, opacity: pulse }}>{msg ?? 'Cargando…'}</Animated.Text>
       ) : (
         <>
-          <Text style={{ fontSize: 34 }}>{emoji ?? (kind === 'error' ? '🔌' : '🃏')}</Text>
+          <StateIcon name={icon ?? (kind === 'error' ? 'plug' : 'cards')} size={44} />
           <Text style={{ fontFamily: fonts.displayMid, fontSize: 17, color: colors.ink, textAlign: 'center' }}>{msg}</Text>
           {kind === 'error' && onRetry ? <Btn label="Reintentar" tone="cherry" onPress={onRetry} /> : null}
         </>

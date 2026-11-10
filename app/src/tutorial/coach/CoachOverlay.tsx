@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { Btn, Mono } from '../../components/ui';
 import { colors, fonts, hardShadow } from '../../theme';
+import { txt } from '../../glyphs';
 import type { Rect } from './Anchor';
 
 const ND = Platform.OS !== 'web';
@@ -92,19 +93,19 @@ export function CoachOverlay(p: Props) {
       <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, alignItems: 'center', ...cardStyle }}>
         <View style={[{ width: cardW, backgroundColor: colors.paper, borderWidth: 2, borderColor: colors.ink, borderRadius: 8, padding: 14, gap: 8 }, hardShadow as object]}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontFamily: fonts.display, fontSize: 21, color: colors.ink, flex: 1, letterSpacing: -0.5 }}>{p.title}</Text>
+            <Text style={{ fontFamily: fonts.display, fontSize: 21, color: colors.ink, flex: 1, letterSpacing: -0.5 }}>{txt(p.title)}</Text>
             <View style={{ backgroundColor: p.kind === 'do' ? colors.cherry : colors.ink, borderRadius: 4, paddingHorizontal: 7, paddingVertical: 2 }}>
               <Text style={{ fontFamily: fonts.monoBold, fontSize: 10, letterSpacing: 1, color: colors.paper }}>{p.kind === 'do' ? 'TOCA TÚ' : 'LEE'}</Text>
             </View>
           </View>
-          {p.body.map((t, i) => <Text key={i} style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: colors.ink }}>{t}</Text>)}
+          {p.body.map((t, i) => <Text key={i} style={{ fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: colors.ink }}>{txt(t)}</Text>)}
           {p.hint ? (
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <Text style={{ fontFamily: fonts.monoBold, fontSize: 11, color: colors.cherry }}>{p.kind === 'do' ? 'HAZ ESTO' : 'PRUEBA'}</Text>
-              <Text style={{ flex: 1, fontFamily: fonts.mono, fontSize: 12, color: colors.ink }}>{p.hint}</Text>
+              <Text style={{ flex: 1, fontFamily: fonts.mono, fontSize: 12, color: colors.ink }}>{txt(p.hint)}</Text>
             </View>
           ) : null}
-          {p.toast ? <View style={{ backgroundColor: colors.mustard, borderWidth: 2, borderColor: colors.ink, borderRadius: 6, padding: 8 }}><Text style={{ fontFamily: fonts.monoBold, fontSize: 12, color: colors.ink }}>{p.toast}</Text></View> : null}
+          {p.toast ? <View style={{ backgroundColor: colors.mustard, borderWidth: 2, borderColor: colors.ink, borderRadius: 6, padding: 8 }}><Text style={{ fontFamily: fonts.monoBold, fontSize: 12, color: colors.ink }}>{txt(p.toast)}</Text></View> : null}
 
           {/* progreso */}
           <View style={{ height: 6, backgroundColor: colors.paperDark, borderRadius: 3, overflow: 'hidden', borderWidth: 1, borderColor: colors.ink }}>

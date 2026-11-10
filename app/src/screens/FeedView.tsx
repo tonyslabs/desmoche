@@ -10,7 +10,7 @@ export function FeedView({ game = 'desmoche', onOpenProfile }: { game?: string; 
   const { data, error, loading, retry } = useLoad(() => getFeed(game), [game]);
   if (loading && !data) return <StateBox kind="loading" msg="Viendo qué anda pasando…" />;
   if (error && !data) return <StateBox kind="error" msg={error} onRetry={retry} />;
-  if (!data || data.length === 0) return <StateBox kind="empty" emoji="📣" msg="Todavía no hay movimiento. Cuando vos o tus amigos ganen una mano, aparece aquí." />;
+  if (!data || data.length === 0) return <StateBox kind="empty" icon="feed" msg="Todavía no hay movimiento. Cuando vos o tus amigos ganen una mano, aparece aquí." />;
   return (
     <View style={{ gap: 8 }}>
       {data.map(it => <Item key={it.id} it={it} onOpenProfile={onOpenProfile} />)}

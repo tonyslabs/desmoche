@@ -13,7 +13,8 @@ export function parseCard(id: string): Card {
 
 export const isRed = (c: Card) => c.suit === 'H' || c.suit === 'D';
 export const alternates = (g: Card[]) => g.every((c, i) => i === 0 || isRed(c) !== isRed(g[i - 1]));
-export const SUIT_GLYPH: Record<Suit, string> = { S: '♠', H: '♥', D: '♦', C: '♣' };
+// con U+FE0E (presentación de texto): en Android estos símbolos salen como emoji si no (ver glyphs.ts)
+export const SUIT_GLYPH: Record<Suit, string> = { S: '♠\uFE0E', H: '♥\uFE0E', D: '♦\uFE0E', C: '♣\uFE0E' };
 export const glyphs = (g: Card[]) => g.map(c => `${c.id.slice(0, -1)}${SUIT_GLYPH[c.suit]}`).join(' ');
 
 /** Trío/cuarteto con los colores intercalados (rojo-negro-rojo…); el color mayoritario va primero. */

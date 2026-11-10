@@ -5,7 +5,7 @@ import { colors, fonts } from '../theme';
 import { parseCard, Suit } from '../rules';
 
 // Palos dibujados como paths en caja 0..20 (sin depender de glifos de fuente).
-const SUIT_PATH: Record<Suit, string> = {
+export const SUIT_PATH: Record<Suit, string> = {
   H: 'M10 18 C2 12 0 8 0 5.5 C0 2.5 2.5 0.5 5 0.5 C7 0.5 9 1.8 10 3.8 C11 1.8 13 0.5 15 0.5 C17.5 0.5 20 2.5 20 5.5 C20 8 18 12 10 18 Z',
   D: 'M10 0 L18 10 L10 20 L2 10 Z',
   S: 'M10 0 C10 0 0 7 0 12 C0 15 2.5 16.5 5 16.5 C6.8 16.5 8.5 15.8 9.2 14.5 C9 17 8 18.5 6.5 20 L13.5 20 C12 18.5 11 17 10.8 14.5 C11.5 15.8 13.2 16.5 15 16.5 C17.5 16.5 20 15 20 12 C20 7 10 0 10 0 Z',

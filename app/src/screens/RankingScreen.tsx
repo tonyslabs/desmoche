@@ -59,7 +59,7 @@ export function RankingScreen({ game = 'desmoche', onBack, onOpenProfile, embedd
       {error && data ? <View style={{ marginBottom: 10 }}><StateBox kind="error" msg={`No se pudo actualizar: ${error}`} onRetry={retry} /></View> : null}
 
       {data && rows.length === 0 ? (
-        <StateBox kind="empty" emoji={scope === 'friends' ? '🤝' : '🏆'} msg={scope === 'friends' ? 'Tus amigos todavía no tienen partidas. ¡Invitalos a jugar y peleen el primer puesto!' : 'Aún nadie ha terminado una partida. ¡Sé el primero en la cima!'} />
+        <StateBox kind="empty" icon={scope === 'friends' ? 'people' : 'trophy'} msg={scope === 'friends' ? 'Tus amigos todavía no tienen partidas. ¡Invitalos a jugar y peleen el primer puesto!' : 'Aún nadie ha terminado una partida. ¡Sé el primero en la cima!'} />
       ) : null}
 
       {data && rows.length > 0 ? (

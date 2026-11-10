@@ -3,6 +3,7 @@ import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-na
 import { Btn, Chip, Mono } from '../components/ui';
 import { Halftone } from '../components/Halftone';
 import { Avatar } from '../components/RoundTable';
+import { FaceIcon, SuitIcon } from '../components/Icons';
 import { useStore } from '../store';
 import { colors, fonts, hardShadow, space, THEME_LABELS, ThemeName } from '../theme';
 import { LobbyContent } from './LobbyScreen';
@@ -28,11 +29,11 @@ export function HomeShell() {
   const tab = inRoom ? 'play' : home.tab;
   const tabs = (
     <View style={{ flexDirection: 'row', gap: 8, ...(wide ? { alignSelf: 'center', width: '100%', maxWidth: 1100 } : {}) }}>
-      {([['play', 'Zona de juego', '♠'], ['profile', 'Perfil', '☺']] as const).map(([key, label, glyph]) => {
+      {([['play', 'Zona de juego'], ['profile', 'Perfil']] as const).map(([key, label]) => {
         const on = tab === key;
         return (
           <Pressable key={key} disabled={inRoom} onPress={() => setHome({ tab: key })} style={({ pressed }) => [{ flex: wide ? 0 : 1, minWidth: wide ? 190 : 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 11, paddingHorizontal: 18, borderWidth: 2, borderColor: colors.ink, borderRadius: 6, backgroundColor: on ? colors.mustard : colors.paper, opacity: inRoom && !on ? 0.45 : 1, transform: [{ translateX: pressed ? 2 : 0 }, { translateY: pressed ? 2 : 0 }] }, hardShadow as object]}>
-            <Text style={{ fontFamily: fonts.monoBold, fontSize: 16, color: colors.ink }}>{glyph}</Text>
+            {key === 'play' ? <SuitIcon suit="S" size={20} /> : <FaceIcon size={20} />}
             <Text style={{ fontFamily: fonts.monoBold, fontSize: 13, letterSpacing: 0.8, color: colors.ink }}>{label.toUpperCase()}</Text>
           </Pressable>
         );
