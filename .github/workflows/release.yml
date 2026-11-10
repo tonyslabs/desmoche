@@ -1,0 +1,123 @@
+name: Release
+# Al subir a main se compilan APK firmado + instaladores de escritorio y se publican en un GitHub Release (tag v<versión>).
+# Secrets necesarios: DESMOCHE_KS_BASE64 (llave en base64) y DESMOCHE_KS_PASS (su contraseña).
+# No despliega al homelab: eso sigue siendo deploy/deploy.sh y deploy/deploy-landing.sh.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  apk:
+    needs: backend-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Dependencias y proyecto nativo
+        working-directory: app
+        run: |
+          npm ci
+          npx expo prebuild --platform android --no-install
+      - name: Compilar y firmar el APK
+        env:
+          DESMOCHE_KS_BASE64: ${{ secrets.DESMOCHE_KS_BASE64 }}
+          DESMOCHE_KS_PASS: ${{ secrets.DESMOCHE_KS_PASS }}
+        run: |
+          export DESMOCHE_KS_FILE="$RUNNER_TEMP/desmoche-release.keystore"
+          echo "$DESMOCHE_KS_BASE64" | base64 -d > "$DESMOCHE_KS_FILE"
+          scripts/build-apk.sh
+          rm -f "$DESMOCHE_KS_FILE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: release/downloads/*.apk
+          if-no-files-found: error
+
+  desktop:
+    needs: backend-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Instaladores de Windows y Linux
+        working-directory: desktop
+        run: |
+          npm ci
+          npx electron-builder --linux --win --x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: |
+            desktop/dist/Desmoche-*-windows-x64.exe
+            desktop/dist/Desmoche-*-windows-x64.zip
+            desktop/dist/Desmoche-*-linux-x64.AppImage
+            desktop/dist/Desmoche-*-linux-x64.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [apk, desktop]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+          path: release/downloads
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop
+          path: desktop/dist
+      - name: latest.json (tamaños y sha256)
+        run: scripts/make-release.sh
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(python3 -c "import json;print(json.load(open('desktop/package.json'))['version'])")
+          TAG="v$VER"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/downloads/* --clobber
+          else
+            gh release create "$TAG" release/downloads/* --target "$GITHUB_SHA" \
+              --title "Desmoche $VER" --notes "Compilado automáticamente desde main ($GITHUB_SHA)."
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: downloads
+          path: release/downloads/*
