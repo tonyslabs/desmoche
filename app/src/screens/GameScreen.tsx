@@ -340,7 +340,7 @@ export function GameScreen() {
             </View>
           )}
           {mine.incoming && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 6, paddingHorizontal: 62 }}>
               <PlayingCard id={null} faceDown scale={0.4} />
               <View style={{ flexShrink: 1 }}><Mono color={colors.mustard} size={11}>Te dieron una carta. No la levantas hasta que des la tuya.</Mono></View>
             </View>

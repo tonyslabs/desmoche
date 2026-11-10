@@ -8,6 +8,9 @@ cd "$(dirname "$0")/.."
 export JAVA_HOME="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(which java)")")")}" ANDROID_HOME=/opt/android-sdk ANDROID_SDK_ROOT=/opt/android-sdk
 API="${DESMOCHE_API_URL:-https://desmoche.drskxll.io}"
 VER=$(python3 -c "import json;print(json.load(open('app/app.json'))['expo']['version'])")
+# la carpeta android/ se genera una vez y no relee app.json: se sincroniza versionCode (Android solo actualiza si sube) y versionName
+VC=$(python3 -c "import json;print(json.load(open('app/app.json'))['expo']['android']['versionCode'])")
+sed -i "s/versionCode [0-9]\+/versionCode $VC/; s/versionName \"[^\"]*\"/versionName \"$VER\"/" app/android/app/build.gradle
 ( cd app/android && EXPO_PUBLIC_API_URL="$API" NODE_ENV=production ./gradlew assembleRelease --console=plain )
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
 mkdir -p release/downloads; TMP=$(mktemp --suffix=.apk)

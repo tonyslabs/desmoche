@@ -8,7 +8,7 @@ VER=$(python3 -c "import json;print(json.load(open('desktop/package.json'))['ver
 OUT=release/downloads; mkdir -p "$OUT"
 for f in "Desmoche-$VER-windows-x64.exe" "Desmoche-$VER-windows-x64.zip" "Desmoche-$VER-linux-x64.AppImage" "Desmoche-$VER-linux-x64.tar.gz"; do
   [ -f "desktop/dist/$f" ] || { echo "falta desktop/dist/$f"; exit 1; }
-  cp -f "desktop/dist/$f" "$OUT/$f"
+  cp -fp "desktop/dist/$f" "$OUT/$f"
 done
 [ -f "$OUT/Desmoche-$VER.apk" ] || { echo "falta $OUT/Desmoche-$VER.apk (corre scripts/build-apk.sh)"; exit 1; }
 python3 - "$OUT" "$VER" <<'PY'

@@ -363,7 +363,7 @@ export function RoundTable({ seats, me, center, actions, box }: Props) {
 
       {/* celulares: los botones bajan al pie de la mesa para no pisar los juegos de los lados */}
       {actions && narrow ? (
-        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: (clasico ? tm : 8) + 34, alignItems: 'center' }}>
+        <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: (clasico ? tm : 8) + 44, alignItems: 'center' }}>
           <View style={{ width: W * 0.92, alignItems: 'center', gap: 6 }}>{actions}</View>
         </View>
       ) : null}

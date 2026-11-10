@@ -17,7 +17,7 @@ rsync -a -e "$SSH" deploy/nginx/security.conf $HOST:$DEST/nginx/security.conf
 rsync -a -e "$SSH" deploy/docker-compose.yml $HOST:$DEST/docker-compose.yml
 if [ "${1:-}" != "--sin-descargas" ]; then
   [ -d release/downloads ] || { echo "falta release/downloads (corre scripts/make-release.sh)"; exit 1; }
-  rsync -a --partial --info=progress2 -e "$SSH" release/downloads/ $HOST:$DEST/downloads/
+  rsync -a --checksum --partial --info=progress2 -e "$SSH" release/downloads/ $HOST:$DEST/downloads/
 fi
 # la config de nginx se monta como archivo suelto: hay que reiniciar el contenedor para que vea cambios
 $SSH $HOST "cd $DEST && docker compose up -d desmoche-landing && docker restart desmoche-landing >/dev/null && docker compose ps desmoche-landing"
