@@ -26,4 +26,4 @@ El juego se despliega aparte con `deploy/deploy.sh`.
 
 ## Dónde corre
 - Juego: `desmoche-web` (nginx) + `desmoche-api`; el túnel apunta a `http://desmoche-web:80`.
-- Landing de descargas: `desmoche-landing` (nginx), puerto 8099 en la tailnet; el túnel apunta a `http://desmoche-landing:80`.
+- Landing de descargas (https://desmochenic.drskxll.io): `desmoche-landing` (nginx), puerto 8099 en la tailnet; el túnel apunta a `http://desmoche-landing:80`.
