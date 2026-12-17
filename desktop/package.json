@@ -4,7 +4,7 @@
   "description": "Desmoche para escritorio (Windows y Linux): el juego en su propia ventana.",
   "main": "main.js",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "author": "darius",
   "homepage": "https://desmoche.drskxll.io",
   "scripts": {
