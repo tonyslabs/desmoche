@@ -83,6 +83,8 @@ npx expo start --web
 
 `scripts/dev-local.sh` levanta ambos con una base SQLite aislada y usuarios demo.
 
+Los scripts y el compose de `deploy/` leen `TAILNET_IP` (la IP donde publicar los puertos de prueba; por defecto `127.0.0.1`). Expórtala en tu máquina y ponla en el `.env` del servidor.
+
 ### Variables de entorno
 
 Todas están documentadas en [`backend/.env.example`](backend/.env.example). Las imprescindibles son `JWT_SECRET` y `ADMIN_TOKEN` (genéralas con `python -c "import secrets; print(secrets.token_urlsafe(48))"`). El login con Google queda desactivado mientras `GOOGLE_CLIENT_ID` y `GOOGLE_CLIENT_SECRET` estén vacíos.
@@ -101,4 +103,4 @@ Ver [`RELEASE.md`](RELEASE.md): APK firmado, instaladores de escritorio y despli
 
 ## Licencia
 
-Por definir.
+[MIT](LICENSE). `app/LICENSE` es la licencia del andamiaje de Expo en el que se basa el cliente.
