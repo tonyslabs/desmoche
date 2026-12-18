@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://desmoche.drskxll.io"><b>Jugar en el navegador</b></a> ·
-  <a href="https://github.com/tonyslabs/desmoche/releases/latest"><b>Descargar</b></a>
+  <a href="https://desmochenic.drskxll.io"><b>Descargar</b></a>
 </p>
 
 <p align="center">
